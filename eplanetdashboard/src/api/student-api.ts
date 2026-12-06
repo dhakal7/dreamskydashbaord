@@ -46,6 +46,18 @@ export interface ApiStudent {
   trashedById?: string | null
   trashedBy?: { id: string; name: string; email?: string | null } | null
   isClassOnly?: boolean
+  leadCategory?: 'CONSULTANCY' | 'IELTS' | 'PTE'
+  enrollments?: Array<{
+    id: string
+    classId: string
+    enrolledAt?: string
+    class?: {
+      id: string
+      name: string
+      subject?: string | null
+      schedule?: unknown
+    } | null
+  }>
 
   /** Present after an ENROLLED transition — reports the portal credentials email status. */
   _portalProvision?: {
@@ -74,6 +86,8 @@ export interface StudentsListParams {
   type?: 'all' | 'leads' | 'class_only' | string
   /** Dedicated filter to return only class-only students (via academicBackground JSON metadata) */
   isClassOnly?: boolean | string
+  /** Optional category filter ('CONSULTANCY' | 'IELTS' | 'PTE') */
+  leadCategory?: 'CONSULTANCY' | 'IELTS' | 'PTE' | string
   /** Comma-separated list of stages to match (backend expands into `currentStage in [...]`). */
   stageIn?: string
   /** ISO datetime — include only students created on/after this instant. */
@@ -119,6 +133,8 @@ export interface CreateStudentBody {
   partnerConsultancyId?: string
   /** Name of partner — backend will auto-create if not found */
   partnerConsultancyName?: string
+  branchId?: string
+  destinationBranchId?: string
 }
 
 export interface UpdateStudentBody extends Partial<CreateStudentBody> {}

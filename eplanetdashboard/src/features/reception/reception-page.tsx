@@ -319,7 +319,7 @@ export default function ReceptionPage() {
       </div>
 
       {/* ── Fee Management Panel for Frontdesk Officers ──────────────── */}
-      <FeeManagementPanel />
+      {hasPermission(currentUser.role, 'fees.view') && <FeeManagementPanel />}
 
       <LeadFormDialog open={leadDialogOpen} onOpenChange={setLeadDialogOpen} />
     </div>

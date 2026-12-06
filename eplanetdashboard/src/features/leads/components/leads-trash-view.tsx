@@ -24,9 +24,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useTrashLeads, useRestoreLiveLead } from '@/hooks/use-leads-live'
+import { resolveLeadCategory } from '@/lib/lead-category'
 import type { ApiStudent } from '@/api/student-api'
+import type { LeadCategory } from '@/types'
 
-export function LeadsTrashView() {
+export function LeadsTrashView({ categoryFilter }: { categoryFilter?: LeadCategory } = {}) {
   const [search, setSearch] = useState('')
   const [restoringLead, setRestoringLead] = useState<ApiStudent | null>(null)
 
@@ -35,9 +37,12 @@ export function LeadsTrashView() {
 
   const filteredStudents = useMemo(() => {
     if (!students) return []
+    const categoryScoped = categoryFilter
+      ? students.filter((s) => resolveLeadCategory(s) === categoryFilter)
+      : students
     const q = search.trim().toLowerCase()
-    if (!q) return students
-    return students.filter((s) => {
+    if (!q) return categoryScoped
+    return categoryScoped.filter((s) => {
       const name = `${s.firstName} ${s.lastName}`.toLowerCase()
       const email = (s.email || '').toLowerCase()
       const phone = (s.phone || '').toLowerCase()

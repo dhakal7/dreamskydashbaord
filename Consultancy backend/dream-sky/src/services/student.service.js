@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const prisma = require("../prisma");
 const AppError = require("../utils/apiError");
 const { hashPassword, generateTempPassword } = require("../utils/password.util");
@@ -34,6 +35,32 @@ const resolveLeadStage = (student) => {
     if (student.currentStage === "PROSPECT") return "COUNSELLING";
     if (student.currentStage === "LEAD") return "NEW";
     return null;
+};
+
+const resolveLeadCategory = (student) => {
+    if (!student || typeof student !== "object") return "CONSULTANCY";
+    const bg = (student.academicBackground && typeof student.academicBackground === "object")
+        ? student.academicBackground
+        : {};
+    const candidates = [bg.leadCategory, bg.testPrepCourse, bg.course];
+    for (const raw of candidates) {
+        if (typeof raw !== "string") continue;
+        const normalized = raw.trim().toUpperCase();
+        if (normalized === "IELTS") return "IELTS";
+        if (normalized === "PTE") return "PTE";
+        if (normalized === "CONSULTANCY") return "CONSULTANCY";
+    }
+    const isClassOnly = Boolean(
+        bg.isClassOnly ||
+        bg.serviceType === "CLASS_ONLY" ||
+        bg.enrollmentType === "CLASS_ONLY" ||
+        bg.type === "CLASS_ONLY"
+    );
+    if (isClassOnly && typeof student.notes === "string") {
+        if (/\bPTE\b/i.test(student.notes)) return "PTE";
+        if (/\bIELTS\b/i.test(student.notes)) return "IELTS";
+    }
+    return "CONSULTANCY";
 };
 
 // ─── Safe Student Select (Physical schema projection) ────────────────────────
@@ -74,6 +101,14 @@ const SAFE_STUDENT_SELECT = {
             user: { select: { id: true, firstName: true, lastName: true, email: true } },
         },
     },
+    enrollments: {
+        select: {
+            id: true,
+            classId: true,
+            enrolledAt: true,
+            class: { select: { id: true, name: true, subject: true, schedule: true } },
+        },
+    },
 };
 
 const formatStudentRecord = (student) => {
@@ -91,6 +126,7 @@ const formatStudentRecord = (student) => {
     return {
         ...student,
         isClassOnly,
+        leadCategory: resolveLeadCategory(student),
         leadStage: resolveLeadStage(student),
         trashReason: isTrashed ? (bg.trashReason || student.trashReason || null) : null,
         trashedAt: isTrashed ? (bg.trashedAt || student.trashedAt || student.updatedAt || null) : null,
@@ -187,6 +223,14 @@ const LIST_SELECT = {
     // Without these, every lead shows as 'bachelor' regardless of what was saved.
     notes: true,
     academicBackground: true,
+    enrollments: {
+        select: {
+            id: true,
+            classId: true,
+            enrolledAt: true,
+            class: { select: { id: true, name: true, subject: true, schedule: true } },
+        },
+    },
 };
 
 
@@ -411,7 +455,7 @@ const createStudent = async (data, currentUser = null) => {
     }
 
     if (currentUser?.role === "SUPER_ADMIN") {
-        const destBranch = (data.destinationBranchId || data.branchId || "").trim();
+        const destBranch = (data.destinationBranchId || data.branchId || currentUser.branchId || "").trim();
         if (!destBranch) {
             throw AppError.badRequest("Super Admin must specify a destination branch for new leads.", "MISSING_DESTINATION_BRANCH");
         }
@@ -437,25 +481,44 @@ const createStudent = async (data, currentUser = null) => {
     }
     const academicBackground = existingBg;
 
-    const student = await prisma.student.create({
-        data: {
-            firstName: data.firstName.trim(),
-            lastName: data.lastName?.trim() || data.firstName.trim(),
-            email: studentEmail,
-            phone: data.phone?.trim() || null,
-            dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-            nationality: data.nationality?.trim() || null,
-            source: data.source || null,
-            currentStage: initialStage,
-            academicBackground,
-            processingType,
-            partnerConsultancyId: processingType === "PARTNER_CONSULTANCY" ? partnerConsultancyId : null,
-            assignedCounselorId: effectiveCounselorId,
-            referredByAgentId: data.referredByAgentId || null,
-            notes: data.notes?.trim() || null,
-        },
-        select: SAFE_STUDENT_SELECT,
-    });
+    const createPayload = {
+        firstName: data.firstName.trim(),
+        lastName: data.lastName?.trim() || data.firstName.trim(),
+        email: studentEmail,
+        phone: data.phone?.trim() || null,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
+        nationality: data.nationality?.trim() || null,
+        source: data.source || null,
+        currentStage: initialStage,
+        academicBackground,
+        processingType,
+        partnerConsultancyId: processingType === "PARTNER_CONSULTANCY" ? partnerConsultancyId : null,
+        assignedCounselorId: effectiveCounselorId,
+        referredByAgentId: data.referredByAgentId || null,
+        notes: data.notes?.trim() || null,
+    };
+
+    let student;
+    try {
+        student = await prisma.student.create({
+            data: createPayload,
+            select: SAFE_STUDENT_SELECT,
+        });
+    } catch (err) {
+        // Live PostgreSQL databases where Student.email still has NOT NULL raise P2011 on null email.
+        // Fall back to a unique suppressed @no-email.internal address so blank-email leads succeed.
+        if (!studentEmail && err?.code === "P2011") {
+            student = await prisma.student.create({
+                data: {
+                    ...createPayload,
+                    email: `lead.${crypto.randomUUID()}@no-email.internal`,
+                },
+                select: SAFE_STUDENT_SELECT,
+            });
+        } else {
+            throw err;
+        }
+    }
 
     // Record the initial stage in history
     await prisma.pipelineStageHistory.create({
@@ -720,7 +783,7 @@ const isJsonFilterCompatibilityError = (err) => {
 };
 
 const listStudents = async (
-    { search, stage, stageIn, type, counselorId, source, isActive, createdFrom, createdTo, page, limit, sortBy, order, isClassOnly } = {},
+    { search, stage, stageIn, type, counselorId, source, isActive, createdFrom, createdTo, page, limit, sortBy, order, isClassOnly, leadCategory } = {},
     currentUser = null
 ) => {
     const where = {};
@@ -729,6 +792,10 @@ const listStudents = async (
     where.isActive = isActive !== undefined ? (isActive === "true" || isActive === true) : true;
 
     const classOnlyRequested = isClassOnly === "true" || isClassOnly === true || type === "class_only";
+    const normalizedLeadCategory =
+        typeof leadCategory === "string" && ["IELTS", "PTE", "CONSULTANCY"].includes(leadCategory.trim().toUpperCase())
+            ? leadCategory.trim().toUpperCase()
+            : null;
 
     if (stage) {
         where.currentStage = stage;
@@ -758,6 +825,30 @@ const listStudents = async (
         ];
         where.AND = where.AND || [];
         where.AND.push({ OR: classOnlyConditions });
+    }
+
+    if (normalizedLeadCategory === "IELTS" || normalizedLeadCategory === "PTE") {
+        const categoryConditions = [
+            { academicBackground: { path: ["leadCategory"], equals: normalizedLeadCategory } },
+            { academicBackground: { path: ["testPrepCourse"], equals: normalizedLeadCategory } },
+            { academicBackground: { path: ["course"], equals: normalizedLeadCategory } },
+        ];
+        where.AND = where.AND || [];
+        where.AND.push({ OR: categoryConditions });
+    } else if (normalizedLeadCategory === "CONSULTANCY") {
+        where.AND = where.AND || [];
+        where.AND.push({
+            NOT: {
+                OR: [
+                    { academicBackground: { path: ["leadCategory"], equals: "IELTS" } },
+                    { academicBackground: { path: ["leadCategory"], equals: "PTE" } },
+                    { academicBackground: { path: ["testPrepCourse"], equals: "IELTS" } },
+                    { academicBackground: { path: ["testPrepCourse"], equals: "PTE" } },
+                    { academicBackground: { path: ["course"], equals: "IELTS" } },
+                    { academicBackground: { path: ["course"], equals: "PTE" } },
+                ],
+            },
+        });
     }
 
     if (currentUser) {
@@ -845,15 +936,17 @@ const listStudents = async (
             prisma.student.count({ where }),
         ]);
     } catch (err) {
-        if (classOnlyRequested && isJsonFilterCompatibilityError(err)) {
+        if ((classOnlyRequested || normalizedLeadCategory) && isJsonFilterCompatibilityError(err)) {
             // Safe fallback if JSON path filtering is unsupported on the live database engine.
             // Strip ONLY the academicBackground JSON-path filter from where, preserving all
             // role/branch authorization scopes, search conditions, dates, and active flags.
             const fallbackWhere = { ...where };
             if (Array.isArray(fallbackWhere.AND)) {
-                const nonJsonFilters = fallbackWhere.AND.filter(
-                    (item) => !item.OR || !item.OR.some((c) => c && c.academicBackground)
-                );
+                const nonJsonFilters = fallbackWhere.AND.filter((item) => {
+                    if (item.OR && item.OR.some((c) => c && c.academicBackground)) return false;
+                    if (item.NOT?.OR && item.NOT.OR.some((c) => c && c.academicBackground)) return false;
+                    return true;
+                });
                 if (nonJsonFilters.length > 0) {
                     fallbackWhere.AND = nonJsonFilters;
                 } else {
@@ -884,7 +977,11 @@ const listStudents = async (
 
             const filtered = candidates.filter((s) => {
                 const bg = (s.academicBackground && typeof s.academicBackground === "object") ? s.academicBackground : {};
-                return Boolean(bg.isClassOnly || bg.serviceType === "CLASS_ONLY" || bg.enrollmentType === "CLASS_ONLY" || bg.type === "CLASS_ONLY");
+                const matchesClassOnly = !classOnlyRequested || Boolean(
+                    bg.isClassOnly || bg.serviceType === "CLASS_ONLY" || bg.enrollmentType === "CLASS_ONLY" || bg.type === "CLASS_ONLY"
+                );
+                const matchesCategory = !normalizedLeadCategory || resolveLeadCategory(s) === normalizedLeadCategory;
+                return matchesClassOnly && matchesCategory;
             });
 
             students = filtered.slice(skip, skip + pageSize);
@@ -1098,11 +1195,29 @@ const updateStudent = async (id, data, currentUser = null) => {
         update.partnerConsultancyId = partner.id;
     }
 
-    const updated = await prisma.student.update({
-        where: { id },
-        data: update,
-        select: SAFE_STUDENT_SELECT,
-    });
+    let updated;
+    try {
+        updated = await prisma.student.update({
+            where: { id },
+            data: update,
+            select: SAFE_STUDENT_SELECT,
+        });
+    } catch (err) {
+        if (update.email === null && err?.code === "P2011") {
+            const existingEmail = typeof student.email === "string" ? student.email : "";
+            const isExistingPlaceholder = existingEmail.includes("@no-email") || existingEmail.includes("@walkin.dreamsky");
+            updated = await prisma.student.update({
+                where: { id },
+                data: {
+                    ...update,
+                    email: isExistingPlaceholder ? existingEmail : `lead.${crypto.randomUUID()}@no-email.internal`,
+                },
+                select: SAFE_STUDENT_SELECT,
+            });
+        } else {
+            throw err;
+        }
+    }
     return formatStudentRecord(updated);
 };
 
@@ -2250,4 +2365,6 @@ module.exports = {
     assertStudentAuthorization,
     resolveStudentBranchId,
     resolveLeadStage,
+    resolveLeadCategory,
+    formatStudentRecord,
 };

@@ -17,6 +17,15 @@ const PAYMENT_STUDENT_AUTHZ_SELECT = {
     },
   },
   academicBackground: true,
+  enrollments: {
+    select: {
+      class: {
+        select: {
+          teacherId: true,
+        },
+      },
+    },
+  },
 };
 
 const isValidBranchId = (value) => typeof value === 'string' && value.trim().length > 0;
@@ -57,8 +66,9 @@ class PaymentService {
   /**
    * Enforces role and branch-level authorization for payment records.
    * SUPER_ADMIN has full global access.
-   * COUNSELOR is restricted to payments of their own assigned students.
-   * BRANCH_ADMIN and FRONT_DESK are restricted to payments of students in their branch.
+   * FRONT_DESK is restricted to payments of students in their branch.
+   * TEACHER has view-only access (branch-scoped when branchId is set, else enrolled students).
+   * COUNSELOR, BRANCH_ADMIN, STUDENT, and REFERRAL_AGENT are denied.
    */
   assertPaymentStudentAuthorization(student, currentUser, action = 'access') {
     if (!currentUser) {
@@ -72,14 +82,7 @@ class PaymentService {
       return;
     }
 
-    if (actorRole === 'COUNSELOR') {
-      if (!student?.assignedCounselorId || student.assignedCounselorId !== actorId) {
-        throw AppError.forbidden(`You are not authorized to ${action} this payment record.`, 'FORBIDDEN');
-      }
-      return;
-    }
-
-    if (actorRole === 'BRANCH_ADMIN' || actorRole === 'FRONT_DESK') {
+    if (actorRole === 'FRONT_DESK') {
       if (!isValidBranchId(currentUser.branchId)) {
         throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, 'NO_BRANCH_CONTEXT');
       }
@@ -87,6 +90,28 @@ class PaymentService {
       const studentBranchId = resolveStudentBranchId(student);
       if (studentBranchId && studentBranchId !== authorizedBranchId) {
         throw AppError.forbidden(`You are not authorized to ${action} payment records outside your branch.`, 'FORBIDDEN');
+      }
+      return;
+    }
+
+    if (actorRole === 'TEACHER') {
+      const isReadOnlyAction = action === 'view' || action === 'access';
+      if (!isReadOnlyAction) {
+        throw AppError.forbidden('Teachers have view-only access to payment records.', 'FORBIDDEN');
+      }
+      if (isValidBranchId(currentUser.branchId)) {
+        const authorizedBranchId = currentUser.branchId.trim();
+        const studentBranchId = resolveStudentBranchId(student);
+        if (studentBranchId && studentBranchId !== authorizedBranchId) {
+          throw AppError.forbidden('You are not authorized to view payment records outside your branch.', 'FORBIDDEN');
+        }
+        return;
+      }
+      const teachesStudent =
+        Array.isArray(student?.enrollments) &&
+        student.enrollments.some((e) => e?.class?.teacherId === actorId);
+      if (!teachesStudent) {
+        throw AppError.forbidden('You are not authorized to view this payment record.', 'FORBIDDEN');
       }
       return;
     }
@@ -107,9 +132,7 @@ class PaymentService {
 
       if (actorRole === 'SUPER_ADMIN') {
         // Full global access across branches
-      } else if (actorRole === 'COUNSELOR') {
-        studentWhere.assignedCounselorId = actorId;
-      } else if (actorRole === 'BRANCH_ADMIN' || actorRole === 'FRONT_DESK') {
+      } else if (actorRole === 'FRONT_DESK') {
         if (!isValidBranchId(currentUser.branchId)) {
           throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, 'NO_BRANCH_CONTEXT');
         }
@@ -125,6 +148,23 @@ class PaymentService {
             ],
           },
         ];
+      } else if (actorRole === 'TEACHER') {
+        if (isValidBranchId(currentUser.branchId)) {
+          const authorizedBranchId = currentUser.branchId.trim();
+          studentWhere.OR = [
+            { assignedCounselor: { branchId: authorizedBranchId } },
+            {
+              assignedCounselorId: null,
+              OR: [
+                { academicBackground: { equals: Prisma.AnyNull } },
+                { academicBackground: { path: ['branchId'], equals: authorizedBranchId } },
+                { academicBackground: { path: ['branchId'], equals: Prisma.AnyNull } },
+              ],
+            },
+          ];
+        } else {
+          studentWhere.enrollments = { some: { class: { teacherId: actorId } } };
+        }
       } else {
         throw AppError.forbidden('You are not authorized to list payment records.', 'FORBIDDEN');
       }
@@ -646,13 +686,15 @@ class PaymentService {
     const actorId = currentUser.userId || currentUser.id;
     const branchId = currentUser.branchId;
 
-    if (['BRANCH_ADMIN', 'FRONT_DESK'].includes(actorRole) && !branchId) {
+    if (actorRole === 'FRONT_DESK' && !isValidBranchId(branchId)) {
       throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, 'NO_BRANCH_CONTEXT');
     }
 
-    if (!['SUPER_ADMIN', 'BRANCH_ADMIN', 'FRONT_DESK', 'COUNSELOR'].includes(actorRole)) {
+    if (!['SUPER_ADMIN', 'FRONT_DESK', 'TEACHER'].includes(actorRole)) {
       throw AppError.forbidden('You are not authorized to access payment summaries.', 'FORBIDDEN');
     }
+
+    const normalizedBranchId = isValidBranchId(branchId) ? branchId.trim() : null;
 
     // 1. Group balances by currency to prevent mixing disparate currencies into a single total
     const currencyRows = await prisma.$queryRaw`
@@ -674,17 +716,21 @@ class PaymentService {
         AND (p."totalAmount" - COALESCE(t_sum.paid, 0)) > 0
         AND (
           (${actorRole} = 'SUPER_ADMIN')
-          OR (${actorRole} = 'COUNSELOR' AND s."assignedCounselorId" = ${actorId})
-          OR (${actorRole} IN ('BRANCH_ADMIN', 'FRONT_DESK') AND (
-            u."branchId" = ${branchId}
+          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND ${normalizedBranchId} IS NOT NULL AND (
+            u."branchId" = ${normalizedBranchId}
             OR (
               s."assignedCounselorId" IS NULL
               AND (
                 s."academicBackground" IS NULL
-                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${branchId}
+                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${normalizedBranchId}
                 OR jsonb_extract_path_text(s."academicBackground", 'branchId') IS NULL
               )
             )
+          ))
+          OR (${actorRole} = 'TEACHER' AND ${normalizedBranchId} IS NULL AND EXISTS (
+            SELECT 1 FROM "Enrollment" e
+            INNER JOIN "Class" c ON e."classId" = c."id"
+            WHERE e."studentId" = s."id" AND c."teacherId" = ${actorId}
           ))
         )
       GROUP BY NULLIF(TRIM(UPPER(p."currency")), '')
@@ -709,17 +755,21 @@ class PaymentService {
         AND (p."totalAmount" - COALESCE(t_sum.paid, 0)) > 0
         AND (
           (${actorRole} = 'SUPER_ADMIN')
-          OR (${actorRole} = 'COUNSELOR' AND s."assignedCounselorId" = ${actorId})
-          OR (${actorRole} IN ('BRANCH_ADMIN', 'FRONT_DESK') AND (
-            u."branchId" = ${branchId}
+          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND ${normalizedBranchId} IS NOT NULL AND (
+            u."branchId" = ${normalizedBranchId}
             OR (
               s."assignedCounselorId" IS NULL
               AND (
                 s."academicBackground" IS NULL
-                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${branchId}
+                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${normalizedBranchId}
                 OR jsonb_extract_path_text(s."academicBackground", 'branchId') IS NULL
               )
             )
+          ))
+          OR (${actorRole} = 'TEACHER' AND ${normalizedBranchId} IS NULL AND EXISTS (
+            SELECT 1 FROM "Enrollment" e
+            INNER JOIN "Class" c ON e."classId" = c."id"
+            WHERE e."studentId" = s."id" AND c."teacherId" = ${actorId}
           ))
         )
     `;

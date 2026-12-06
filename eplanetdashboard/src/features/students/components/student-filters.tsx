@@ -11,7 +11,7 @@ import { studentStatusMeta } from '@/components/shared/status-badges'
 export interface StudentFilters {
   search: string
   status: string
-  studentType: 'all' | 'consultancy' | 'class_only'
+  studentType: 'all' | 'consultancy' | 'class_only' | 'ielts' | 'pte'
   counselorId: string
   country: string
   level: string
@@ -66,6 +66,8 @@ export function StudentFiltersBar({
           <SelectItem value="all">All types</SelectItem>
           <SelectItem value="consultancy">Consultancy</SelectItem>
           <SelectItem value="class_only">Class Only</SelectItem>
+          <SelectItem value="ielts">IELTS Students</SelectItem>
+          <SelectItem value="pte">PTE Students</SelectItem>
         </SelectContent>
       </Select>
 

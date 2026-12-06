@@ -69,9 +69,9 @@ export function FeeManagementPanel() {
   const currentUser = useAuthStore((s) => s.currentUser)
   const queryClient = useQueryClient()
   const isMock = isMockMode()
-  const canCreateFee = ['super_admin', 'branch_admin', 'front_desk'].includes(currentUser.role)
+  const canCreateFee = ['super_admin', 'front_desk'].includes(currentUser.role)
   const canManageFees = canCreateFee
-  const canSendReminder = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser.role)
+  const canSendReminder = ['super_admin', 'front_desk'].includes(currentUser.role)
   const canDeleteFee = currentUser.role === 'super_admin'
 
   // ── 1. TanStack Query for Live Database Payments ───────────────────────────
@@ -221,7 +221,7 @@ export function FeeManagementPanel() {
           search: debouncedStudentSearch || undefined,
           stageIn: 'LEAD,PROSPECT,ENROLLED,APPLIED,OFFER_RECEIVED,VISA_APPLIED,VISA_APPROVED,DEPARTED,LOST',
         },
-    { enabled: isCreateOpen && !isMock }
+    { enabled: isCreateOpen && !isMock && canCreateFee }
   )
 
   const allStudents = useMemo(() => {
@@ -520,6 +520,15 @@ export function FeeManagementPanel() {
                     <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Live Ledger
                   </Badge>
+                  {!canManageFees && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-semibold gap-1 py-0 px-2 bg-muted text-muted-foreground border-border"
+                    >
+                      <Lock className="size-2.5" />
+                      View Only
+                    </Badge>
+                  )}
                 </div>
                 <CardDescription className="text-xs text-muted-foreground mt-0.5">
                   Track student fee schedules, installment records, and financial transaction histories.

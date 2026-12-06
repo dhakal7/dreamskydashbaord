@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { LayoutGrid, Plus, Table2, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { BookOpen, LayoutGrid, Plus, Table2, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,6 +17,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { visibleLeads } from '@/lib/data-visibility'
 import { hasPermission } from '@/lib/rbac'
 import { isMockMode } from '@/lib/api-client'
+import { resolveLeadCategory } from '@/lib/lead-category'
 import { useLiveLeads, useMoveLiveLead } from '@/hooks/use-leads-live'
 import type { Lead, LeadStage } from '@/types'
 
@@ -41,7 +43,19 @@ export default function LeadsPage() {
   const moveLiveLead = useMoveLiveLead()
 
   // Merge: use live data in real mode, mock data in mock mode
-  const leads = isMockMode() ? mockLeads : liveLeads
+  const allLeads = isMockMode() ? mockLeads : liveLeads
+  const leads = useMemo(
+    () => allLeads.filter((l) => resolveLeadCategory(l) === 'CONSULTANCY'),
+    [allLeads]
+  )
+  const ieltsCount = useMemo(
+    () => allLeads.filter((l) => resolveLeadCategory(l) === 'IELTS').length,
+    [allLeads]
+  )
+  const pteCount = useMemo(
+    () => allLeads.filter((l) => resolveLeadCategory(l) === 'PTE').length,
+    [allLeads]
+  )
 
   const handleMove = (id: string, stage: LeadStage) => {
     if (isMockMode()) {
@@ -63,7 +77,7 @@ export default function LeadsPage() {
     })
   }, [currentUser, leads, filters])
 
-  const totalLeadsCount = isMockMode() ? filtered.length : liveTotalCount
+  const totalLeadsCount = isMockMode() ? filtered.length : (liveTotalCount ? leads.length : 0)
   const recentLeadsCount = useMemo(() => {
     const thirtyDaysAgo = dayjs().subtract(30, 'day')
     return leads.filter((l) => dayjs(l.createdAt || l.lastContact).isAfter(thirtyDaysAgo)).length
@@ -83,13 +97,29 @@ export default function LeadsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Leads"
-        description="Track and convert prospective students through your pipeline."
+        description="Track and convert prospective study-abroad consultancy students through your pipeline."
         actions={
-          canManageLeads ? (
-            <Button size="sm" onClick={() => setIsLeadDialogOpen(true)}>
-              <Plus /> Add Lead
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUser.role !== 'counselor' && (
+              <>
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/leads/ielts">
+                    <BookOpen className="size-3.5" /> IELTS ({ieltsCount})
+                  </Link>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/leads/pte">
+                    <BookOpen className="size-3.5" /> PTE ({pteCount})
+                  </Link>
+                </Button>
+              </>
+            )}
+            {canManageLeads && (
+              <Button size="sm" onClick={() => setIsLeadDialogOpen(true)}>
+                <Plus /> Add Lead
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -168,7 +198,7 @@ export default function LeadsPage() {
       </div>
 
       {view === 'trash' ? (
-        <LeadsTrashView />
+        <LeadsTrashView categoryFilter="CONSULTANCY" />
       ) : view === 'pipeline' ? (
         <LeadsPipeline leads={filtered} onMove={handleMove} canChangeStage={canChangeStage} />
       ) : (

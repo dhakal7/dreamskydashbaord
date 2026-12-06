@@ -146,7 +146,19 @@ export interface Course {
   field: string
 }
 
-// ── Student ──────────────────────────────────────────────────────────────
+export type LeadCategory = 'CONSULTANCY' | 'IELTS' | 'PTE'
+
+export interface StudentEnrollmentSummary {
+  id: string
+  classId: string
+  enrolledAt?: string
+  class?: {
+    id: string
+    name: string
+    subject?: string | null
+    schedule?: unknown
+  } | null
+}
 
 export type ProcessingType = 'self' | 'partner_consultancy'
 
@@ -212,6 +224,8 @@ export interface Student {
   tags: string[]
   portalPassword?: string
   isClassOnly?: boolean
+  leadCategory?: LeadCategory
+  enrollments?: StudentEnrollmentSummary[]
 }
 
 export type StudentLifecycleStage =
@@ -269,6 +283,10 @@ export interface Lead {
   createdAt: string
   value: number
   notes: string
+  leadCategory?: LeadCategory
+  isClassOnly?: boolean
+  preferredTiming?: string
+  enrollments?: StudentEnrollmentSummary[]
 }
 
 // ── Follow-up ────────────────────────────────────────────────────────────

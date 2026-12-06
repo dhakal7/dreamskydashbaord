@@ -18,7 +18,8 @@ import { isMockMode } from '@/lib/api-client'
 import { useCreateLiveLead, useUpdateLiveLead } from '@/hooks/use-leads-live'
 import { useReferralAgents } from '@/hooks/use-referral-agents'
 import { useCounselors } from '@/hooks/use-counselors'
-import type { Lead, LeadSource, StudyLevel, Priority } from '@/types'
+import type { Lead, LeadCategory, LeadSource, StudyLevel, Priority } from '@/types'
+import { resolveLeadCategory } from '@/lib/lead-category'
 
 // ── Zod Schema ───────────────────────────────────────────────────────────────
 
@@ -26,12 +27,21 @@ const formSchema = z.object({
   name: z.string().min(2, 'Name is required'),
   email: z.string().email('Invalid email format').optional().or(z.literal('')),
   phone: z.string().optional().or(z.literal('')),
+  leadCategory: z.enum(['CONSULTANCY', 'IELTS', 'PTE']).default('CONSULTANCY'),
   source: z.enum(['website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram']),
-  interestedCountries: z.array(z.string()).min(1, 'At least one country is required'),
+  interestedCountries: z.array(z.string()).default([]),
   interestedLevel: z.enum(['foundation', 'diploma', 'bachelor', 'master', 'phd']),
   address: z.string().optional().or(z.literal('')),
   priority: z.enum(['low', 'medium', 'high', 'urgent']),
   counselorIds: z.array(z.string()).optional().default([]),
+}).superRefine((val, ctx) => {
+  if (val.leadCategory === 'CONSULTANCY' && (!val.interestedCountries || val.interestedCountries.length === 0)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['interestedCountries'],
+      message: 'At least one country is required',
+    })
+  }
 })
 
 type FormData = z.infer<typeof formSchema>
@@ -100,6 +110,7 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
       name: '',
       email: '',
       phone: '',
+      leadCategory: 'CONSULTANCY',
       source: 'website',
       interestedCountries: [],
       interestedLevel: 'bachelor',
@@ -131,6 +142,7 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
         name: leadToEdit.name,
         email: leadToEdit.email,
         phone: leadToEdit.phone,
+        leadCategory: resolveLeadCategory(leadToEdit),
         source: leadToEdit.source || 'website',
         interestedCountries: normalizedFormCountries,
         interestedLevel: leadToEdit.interestedLevel || 'bachelor',
@@ -145,6 +157,7 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
         name: '',
         email: '',
         phone: '',
+        leadCategory: 'CONSULTANCY',
         source: 'website',
         interestedCountries: [],
         interestedLevel: 'bachelor',
@@ -210,6 +223,22 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
       counselorName: counselor.name,
     }))
 
+    const isTestPrep = data.leadCategory === 'IELTS' || data.leadCategory === 'PTE'
+    const academicBackgroundPayload: Record<string, unknown> = {
+      leadCategory: data.leadCategory as LeadCategory,
+      ...(isTestPrep
+        ? {
+            isClassOnly: true,
+            serviceType: 'CLASS_ONLY',
+            testPrepCourse: data.leadCategory,
+            course: data.leadCategory,
+          }
+        : {
+            isClassOnly: false,
+            serviceType: 'CONSULTANCY',
+          }),
+    }
+
     if (leadToEdit) {
       if (!isMockMode()) {
         const nameParts = data.name.trim().split(/\s+/)
@@ -226,7 +255,10 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
               source: data.source,
               assignedCounselorId: primaryCounselor?.id ?? null,
               referredByAgentId: finalReferredByAgentId,
-              notes: `Interested Countries: ${data.interestedCountries.join(', ')} | Level: ${data.interestedLevel} | Address: ${data.address || 'N/A'}`,
+              academicBackground: academicBackgroundPayload,
+              notes: isTestPrep
+                ? `Class Enquiry: ${data.leadCategory} | Interested Countries: ${data.interestedCountries.join(', ') || 'N/A'} | Address: ${data.address || 'N/A'}`
+                : `Interested Countries: ${data.interestedCountries.join(', ')} | Level: ${data.interestedLevel} | Address: ${data.address || 'N/A'}`,
             },
           },
           {
@@ -244,6 +276,8 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
           email: data.email,
           phone: data.phone,
           source: data.source,
+          leadCategory: data.leadCategory,
+          isClassOnly: isTestPrep,
           interestedCountry: primaryCountry,
           interestedCountries: data.interestedCountries,
           interestedLevel: data.interestedLevel,
@@ -273,7 +307,10 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
           source: data.source,
           assignedCounselorId: primaryCounselor?.id,
           referredByAgentId: showAgentField ? (selectedAgentId || undefined) : undefined,
-          notes: `Interested Countries: ${data.interestedCountries.join(', ')} | Level: ${data.interestedLevel} | Address: ${data.address || 'N/A'}`,
+          academicBackground: academicBackgroundPayload,
+          notes: isTestPrep
+            ? `Class Enquiry: ${data.leadCategory} | Interested Countries: ${data.interestedCountries.join(', ') || 'N/A'} | Address: ${data.address || 'N/A'}`
+            : `Interested Countries: ${data.interestedCountries.join(', ')} | Level: ${data.interestedLevel} | Address: ${data.address || 'N/A'}`,
         },
         {
           onSuccess: () => {
@@ -293,6 +330,8 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
         photoColor: '#2563EB',
         source: data.source,
         stage: 'new',
+        leadCategory: data.leadCategory,
+        isClassOnly: isTestPrep,
         counselorId: primaryCounselor?.id ?? '',
         counselorName: primaryCounselor?.name ?? 'Unassigned',
         selectedCountry: primaryCountry,
@@ -340,6 +379,27 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
 
         <form onSubmit={handleSubmit(onSubmit)} className="overflow-y-auto max-h-[60vh]">
           <div className="space-y-4 px-6 py-5">
+            {/* Lead Category */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Lead Category</label>
+              <Controller
+                name="leadCategory"
+                control={control}
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="h-9 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="CONSULTANCY">Study Abroad (Consultancy)</SelectItem>
+                      <SelectItem value="IELTS">IELTS Lead (Test Prep)</SelectItem>
+                      <SelectItem value="PTE">PTE Lead (Test Prep)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
+
             {/* Name + Email */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">

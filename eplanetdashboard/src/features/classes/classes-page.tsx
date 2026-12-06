@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  BookOpen, UserPlus, Users, Clock, Search, ChevronRight, ClipboardCheck, Pencil, UserCheck, Phone, ClipboardList, Plus as PlusIcon
+  BookOpen, UserPlus, Users, Clock, Search, ChevronRight, ClipboardCheck, Pencil, UserCheck, Phone, ClipboardList, Plus as PlusIcon, GraduationCap
 } from 'lucide-react'
 import dayjs from 'dayjs'
 
@@ -26,8 +26,9 @@ import { SearchableStudentPicker } from '@/components/shared/searchable-student-
 import { api, isMockMode } from '@/lib/api-client'
 import { hasPermission } from '@/lib/rbac'
 import { canBranchAdminViewRecord, isBranchAdmin } from '@/lib/data-visibility'
+import { resolveLeadCategory } from '@/lib/lead-category'
 import { useClasses, useEnrollStudent, useMarkAttendance, useUpdateClass } from '@/hooks/use-classes'
-import { useCreateLiveLead } from '@/hooks/use-leads-live'
+import { useCreateLiveLead, useDeleteLiveLead } from '@/hooks/use-leads-live'
 import { useStudents } from '@/hooks/use-students'
 import { getClassesForRole } from './selectors'
 import { useStudentsStore } from '@/features/students/store'
@@ -81,8 +82,9 @@ export default function ClassesPage() {
   const [sectionTab, setSectionTab] = useState<'batches' | 'capture'>('batches')
   const activeSectionTab = canManageClasses ? sectionTab : 'batches'
 
-  // Class Capture List state (local — these are not pushed to backend yet)
-  const [captureList, setCaptureList] = useState<ClassCaptureEntry[]>([])
+  // Class Capture List state (persisted via backend class-only leads in live mode; local state in mock mode)
+  const [mockCaptureList, setMockCaptureList] = useState<ClassCaptureEntry[]>([])
+  const [captureCourseFilter, setCaptureCourseFilter] = useState<'ALL' | 'IELTS' | 'PTE'>('ALL')
   const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
   const [captureName, setCaptureName] = useState('')
   const [capturePhone, setCapturePhone] = useState('')
@@ -94,6 +96,7 @@ export default function ClassesPage() {
   const updateClassMutation = useUpdateClass()
   const markAttendanceMutation = useMarkAttendance()
   const createLeadMutation = useCreateLiveLead()
+  const deleteLeadMutation = useDeleteLiveLead()
 
   function handleAddCapture() {
     if (!captureName.trim() || !capturePhone.trim()) {
@@ -101,48 +104,64 @@ export default function ClassesPage() {
       return
     }
 
+    const mappedCategory = captureCourse === 'IELTS' || captureCourse === 'PTE' ? captureCourse : undefined
+
     if (!isMockMode()) {
-      const nameParts = captureName.trim().split(' ')
+      const nameParts = captureName.trim().split(/\s+/)
       const firstName = nameParts[0]
       const lastName = nameParts.slice(1).join(' ') || firstName
       createLeadMutation.mutate({
         firstName,
         lastName,
-        email: captureEmail.trim() || `${firstName.toLowerCase()}.${Date.now()}@walkin.dreamsky`,
+        email: captureEmail.trim(),
         phone: capturePhone.trim(),
         source: 'walk_in',
         notes: `Class Enquiry: ${captureCourse}. ${captureNote.trim()}`.trim(),
         academicBackground: {
           isClassOnly: true,
           serviceType: 'CLASS_ONLY',
+          testPrepCourse: captureCourse,
           course: captureCourse,
+          ...(mappedCategory ? { leadCategory: mappedCategory } : {}),
         },
       })
+    } else {
+      setMockCaptureList((prev) => [
+        ...prev,
+        {
+          id: `cap-${Date.now()}`,
+          name: captureName.trim(),
+          phone: capturePhone.trim(),
+          email: captureEmail.trim(),
+          course: captureCourse,
+          note: captureNote.trim(),
+          addedAt: new Date().toISOString(),
+        },
+      ])
+      toast.success('Inquiry added to Class Capture List')
     }
 
-    setCaptureList((prev) => [
-      ...prev,
-      {
-        id: `cap-${Date.now()}`,
-        name: captureName.trim(),
-        phone: capturePhone.trim(),
-        email: captureEmail.trim(),
-        course: captureCourse,
-        note: captureNote.trim(),
-        addedAt: new Date().toISOString(),
-      },
-    ])
     setCaptureName('')
     setCapturePhone('')
     setCaptureEmail('')
     setCaptureCourse('IELTS')
     setCaptureNote('')
     setCaptureDialogOpen(false)
-    toast.success('Inquiry added to Class Capture List')
   }
 
   function handleDeleteCapture(id: string) {
-    setCaptureList((prev) => prev.filter((c) => c.id !== id))
+    if (!isMockMode()) {
+      deleteLeadMutation.mutate(
+        { id, reason: 'Removed from Class Capture List' },
+        {
+          onSuccess: () => {
+            toast.success('Inquiry removed from Capture List')
+          },
+        }
+      )
+      return
+    }
+    setMockCaptureList((prev) => prev.filter((c) => c.id !== id))
     toast.success('Inquiry removed from Capture List')
   }
 
@@ -150,6 +169,39 @@ export default function ClassesPage() {
   const canFetchStudents = !['teacher', 'student'].includes(role)
   const { data: liveClassesData, isLoading: isLoadingClasses, isError: isClassesError, error: classesError, refetch: refetchClasses } = useClasses()
   const { data: liveStudentsData } = useStudents({ limit: 100, type: 'all' }, { enabled: canFetchStudents })
+  const { data: liveClassOnlyData } = useStudents(
+    { isClassOnly: true, limit: 200 },
+    { enabled: !isMockMode() && canManageClasses }
+  )
+
+  const captureList = useMemo<ClassCaptureEntry[]>(() => {
+    if (isMockMode()) return mockCaptureList
+    const rows = liveClassOnlyData?.students ?? []
+    return rows.map((s) => {
+      const cat = resolveLeadCategory(s as any)
+      const bg = (s.academicBackground as Record<string, unknown> | null) || {}
+      const rawCourse =
+        cat === 'IELTS' || cat === 'PTE'
+          ? cat
+          : (typeof bg.testPrepCourse === 'string' && bg.testPrepCourse) ||
+            (typeof bg.course === 'string' && bg.course) ||
+            'Other'
+      return {
+        id: s.id,
+        name: `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Student',
+        phone: s.phone || '',
+        email: s.email || '',
+        course: rawCourse,
+        note: s.notes || '',
+        addedAt: s.createdAt,
+      }
+    })
+  }, [mockCaptureList, liveClassOnlyData])
+
+  const filteredCaptureList = useMemo(() => {
+    if (captureCourseFilter === 'ALL') return captureList
+    return captureList.filter((entry) => entry.course.toUpperCase() === captureCourseFilter)
+  }, [captureList, captureCourseFilter])
   const mockClasses = getClassesForRole(role, linkedId, currentUser?.branchId)
   const mockStudents = useStudentsStore((s) => s.students)
   const mockEnroll = useAttendanceStore((s) => s.enrollments)
@@ -453,7 +505,7 @@ export default function ClassesPage() {
       {/* ========== CLASS CAPTURE LIST TAB ========== */}
       {canManageClasses && activeSectionTab === 'capture' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold flex items-center gap-2">
                 <ClipboardList className="size-4 text-primary" />
@@ -463,13 +515,35 @@ export default function ClassesPage() {
                 Track students who enquired only for language/test-prep classes (IELTS, PTE, TOEFL). These are separate from study-abroad consultancy leads.
               </p>
             </div>
-            <Button size="sm" className="gap-1.5 text-xs" onClick={() => setCaptureDialogOpen(true)}>
-              <PlusIcon className="size-3.5" />
-              + Add Enquiry
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
+                <Link to="/leads/ielts">IELTS Leads</Link>
+              </Button>
+              <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
+                <Link to="/leads/pte">PTE Leads</Link>
+              </Button>
+              <Button size="sm" className="gap-1.5 text-xs h-8" onClick={() => setCaptureDialogOpen(true)}>
+                <PlusIcon className="size-3.5" />
+                + Add Enquiry
+              </Button>
+            </div>
           </div>
 
-          {captureList.length === 0 ? (
+          <div className="flex items-center gap-1.5">
+            {(['ALL', 'IELTS', 'PTE'] as const).map((courseKey) => (
+              <Button
+                key={courseKey}
+                size="sm"
+                variant={captureCourseFilter === courseKey ? 'default' : 'outline'}
+                className="h-7 text-xs px-3"
+                onClick={() => setCaptureCourseFilter(courseKey)}
+              >
+                {courseKey === 'ALL' ? `All (${captureList.length})` : courseKey}
+              </Button>
+            ))}
+          </div>
+
+          {filteredCaptureList.length === 0 ? (
             <EmptyState
               icon={ClipboardList}
               title="No class enquiries yet"
@@ -482,7 +556,7 @@ export default function ClassesPage() {
             />
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {captureList.map((entry) => (
+              {filteredCaptureList.map((entry) => (
                 <Card key={entry.id} className="p-4 space-y-2 border-border/70 hover:border-primary/40 transition-colors">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -498,18 +572,37 @@ export default function ClassesPage() {
                       {entry.course}
                     </Badge>
                   </div>
-                  {entry.email && <p className="text-[11px] text-muted-foreground">{entry.email}</p>}
+                  {entry.email && !entry.email.includes('@no-email') && !entry.email.includes('@walkin.dreamsky') && (
+                    <p className="text-[11px] text-muted-foreground">{entry.email}</p>
+                  )}
                   {entry.note && <p className="text-[11px] text-muted-foreground italic">"{entry.note}"</p>}
                   <div className="flex items-center justify-between pt-1 border-t border-border/50">
                     <p className="text-[10px] text-muted-foreground">{dayjs(entry.addedAt).format('MMM D, YYYY')}</p>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 px-2"
-                      onClick={() => handleDeleteCapture(entry.id)}
-                    >
-                      Remove
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      {!isMockMode() && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-[10px] gap-1 px-2"
+                          onClick={() => {
+                            setTargetClassId('')
+                            setTargetStudentId(entry.id)
+                            setEnrollDialogOpen(true)
+                          }}
+                        >
+                          <GraduationCap className="size-3" />
+                          Enroll
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 px-2"
+                        onClick={() => handleDeleteCapture(entry.id)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </div>
                 </Card>
               ))}

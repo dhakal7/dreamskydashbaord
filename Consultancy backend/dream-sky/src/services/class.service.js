@@ -453,7 +453,16 @@ function authorizeStudentEnrollmentScope(student, clazz, currentUser, action = "
       return { error: "FORBIDDEN", message: `${actorRole} lacks assigned branch context.` };
     }
     const authorizedBranchId = currentUser.branchId.trim();
-    const studentBranchId = student?.assignedCounselor?.branchId;
+    const hasAssignedCounselor =
+      (student?.assignedCounselorId !== undefined &&
+        student?.assignedCounselorId !== null &&
+        String(student.assignedCounselorId).trim().length > 0) ||
+      (student?.assignedCounselor !== undefined &&
+        student?.assignedCounselor !== null &&
+        typeof student.assignedCounselor === "object");
+    const studentBranchId = hasAssignedCounselor
+      ? student?.assignedCounselor?.branchId
+      : student?.academicBackground?.branchId;
     if (studentBranchId && studentBranchId !== authorizedBranchId) {
       return { error: "FORBIDDEN", message: `You are not authorized to ${action} a student outside your branch.` };
     }
@@ -531,6 +540,7 @@ async function enrollStudent(classId, studentId, currentUser = null) {
       isActive: true,
       assignedCounselorId: true,
       assignedCounselor: { select: { id: true, branchId: true } },
+      academicBackground: true,
     },
   });
   if (!student) return { error: "STUDENT_NOT_FOUND" };
@@ -631,6 +641,7 @@ async function unenrollStudent(classId, studentId, currentUser = null) {
       isActive: true,
       assignedCounselorId: true,
       assignedCounselor: { select: { id: true, branchId: true } },
+      academicBackground: true,
     },
   });
   if (!student) return { error: "STUDENT_NOT_FOUND" };
@@ -834,6 +845,7 @@ async function getStudentEnrollments(studentId, currentUser = null) {
       isActive: true,
       assignedCounselorId: true,
       assignedCounselor: { select: { id: true, branchId: true } },
+      academicBackground: true,
     },
   });
 

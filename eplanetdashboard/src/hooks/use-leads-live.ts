@@ -14,7 +14,8 @@ import { studentApi, type CreateStudentBody } from '@/api/student-api'
 import { resolveStudentOwnershipBranchId } from '@/lib/student-adapter'
 import { studentKeys, useStudents, useTrashStudents } from '@/hooks/use-students'
 import { useAuthStore } from '@/store/auth-store'
-import type { Lead, LeadStage, LeadSource } from '@/types'
+import { resolveLeadCategory } from '@/lib/lead-category'
+import type { Lead, LeadStage, LeadSource, LeadCategory, StudentEnrollmentSummary } from '@/types'
 
 // ── Stage mapping: backend stage → frontend lead stage ──────────────────────
 
@@ -101,7 +102,7 @@ function parseCountryFromNotes(notes: string | null): string {
   return ''
 }
 
-function adaptStudentToLead(student: {
+export function adaptStudentToLead(student: {
   id: string
   firstName: string
   lastName: string
@@ -109,7 +110,10 @@ function adaptStudentToLead(student: {
   phone: string | null
   currentStage: string
   leadStage?: string
+  leadCategory?: LeadCategory
+  isClassOnly?: boolean
   academicBackground?: Record<string, unknown> | null
+  enrollments?: StudentEnrollmentSummary[]
   source: string | null
   createdAt: string
   notes: string | null
@@ -135,6 +139,27 @@ function adaptStudentToLead(student: {
     : undefined
 
   const resolvedBranchId = resolveStudentOwnershipBranchId(student as any)
+  const bg = (student.academicBackground && typeof student.academicBackground === 'object')
+    ? student.academicBackground
+    : {}
+  const leadCategory = resolveLeadCategory(student)
+  const isClassOnly = Boolean(
+    student.isClassOnly ||
+      bg.isClassOnly ||
+      bg.serviceType === 'CLASS_ONLY' ||
+      bg.enrollmentType === 'CLASS_ONLY' ||
+      bg.type === 'CLASS_ONLY' ||
+      leadCategory === 'IELTS' ||
+      leadCategory === 'PTE'
+  )
+  const preferredTiming =
+    typeof bg.preferredTiming === 'string' && bg.preferredTiming.trim().length > 0
+      ? bg.preferredTiming.trim()
+      : undefined
+  const countriesFromBg = Array.isArray(bg.preferredCountries)
+    ? bg.preferredCountries.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    : []
+  const resolvedCountries = countriesFromBg.length > 0 ? countriesFromBg : (parsedCountry ? [parsedCountry] : [])
 
   return {
     id: student.id,
@@ -148,8 +173,8 @@ function adaptStudentToLead(student: {
     counselorName,
     referralAgentId: student.referredByAgentId ?? student.referredByAgent?.id,
     referralAgentName,
-    interestedCountry: parsedCountry,
-    interestedCountries: parsedCountry ? [parsedCountry] : [],
+    interestedCountry: resolvedCountries.join(', ') || parsedCountry,
+    interestedCountries: resolvedCountries,
     interestedLevel: parsedLevel,
     priority: 'medium',
     lastContact: student.createdAt,
@@ -157,6 +182,10 @@ function adaptStudentToLead(student: {
     createdAt: student.createdAt,
     value: 0,
     notes: student.notes ?? '',
+    leadCategory,
+    isClassOnly,
+    preferredTiming,
+    enrollments: Array.isArray(student.enrollments) ? student.enrollments : [],
     ...(resolvedBranchId ? { branchId: resolvedBranchId } : {}),
   } as Lead
 }
@@ -256,6 +285,7 @@ export interface CreateLeadBody {
 
 export function useCreateLiveLead() {
   const qc = useQueryClient()
+  const currentUser = useAuthStore((s) => s.currentUser)
 
   return useMutation({
     mutationFn: async (body: CreateLeadBody) => {
@@ -269,6 +299,7 @@ export function useCreateLiveLead() {
         referredByAgentId: body.referredByAgentId,
         notes: body.notes,
         academicBackground: body.academicBackground,
+        branchId: currentUser?.branchId || undefined,
         currentStage: 'LEAD', // Always start as LEAD — never skip the pipeline
       }
       return studentApi.create(payload)
@@ -293,6 +324,7 @@ export interface UpdateLeadBody {
   assignedCounselorId?: string | null
   referredByAgentId?: string | null
   notes?: string
+  academicBackground?: Record<string, unknown>
 }
 
 export function useUpdateLiveLead() {
@@ -310,6 +342,7 @@ export function useUpdateLiveLead() {
         assignedCounselorId: data.assignedCounselorId,
         referredByAgentId: data.referredByAgentId,
         notes: data.notes,
+        academicBackground: data.academicBackground,
       })
     },
     onSuccess: () => {

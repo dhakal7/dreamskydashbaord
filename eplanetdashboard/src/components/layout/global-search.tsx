@@ -11,6 +11,7 @@ import { useLeadsStore } from '@/features/leads/store'
 import { useStudents } from '@/hooks/use-students'
 import { useLiveLeads } from '@/hooks/use-leads-live'
 import { isMockMode } from '@/lib/api-client'
+import { hasPermission, type Permission } from '@/lib/rbac'
 import { searchScopesByRole, visibleLeads, visibleStudents } from '@/lib/data-visibility'
 import { PersonAvatar } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
@@ -20,18 +21,20 @@ interface GlobalSearchProps {
   onOpenChange: (open: boolean) => void
 }
 
-const navPages = [
-  { name: 'Dashboard', path: '/dashboard/super-admin', keywords: ['home', 'analytics', 'stats', 'overview'] },
-  { name: 'Students', path: '/students', keywords: ['pupil', 'enrolled', 'active'] },
-  { name: 'Leads', path: '/leads', keywords: ['prospect', 'new lead', 'inquiry'] },
-  { name: 'Follow-ups', path: '/followups', keywords: ['call', 'remind', 'task'] },
-  { name: 'Appointments', path: '/appointments', keywords: ['meeting', 'counseling', 'schedule'] },
-  { name: 'Applications', path: '/applications', keywords: ['offer letter', 'admission', 'university'] },
-  { name: 'Visa Processing', path: '/visa', keywords: ['embassy', 'cas', 'coe', 'permit'] },
-  { name: 'Classes & Batches', path: '/classes', keywords: ['ielts', 'pte', 'toefl', 'batch', 'tuition'] },
-  { name: 'Fees & Payments', path: '/fees', keywords: ['finance', 'receipt', 'invoice', 'due'] },
-  { name: 'Reports', path: '/reports', keywords: ['analytics', 'export', 'conversion'] },
-  { name: 'Settings', path: '/settings', keywords: ['profile', 'account', 'password'] },
+const navPages: Array<{ name: string; path: string; keywords: string[]; permission?: Permission }> = [
+  { name: 'Dashboard', path: '/dashboard/super-admin', keywords: ['home', 'analytics', 'stats', 'overview'], permission: 'dashboard.view' },
+  { name: 'Students', path: '/students', keywords: ['pupil', 'enrolled', 'active'], permission: 'students.view' },
+  { name: 'Leads', path: '/leads', keywords: ['prospect', 'new lead', 'inquiry'], permission: 'leads.view' },
+  { name: 'IELTS Leads', path: '/leads/ielts', keywords: ['ielts', 'test prep', 'english', 'class lead'], permission: 'leads.view' },
+  { name: 'PTE Leads', path: '/leads/pte', keywords: ['pte', 'test prep', 'english', 'class lead'], permission: 'leads.view' },
+  { name: 'Follow-ups', path: '/follow-ups', keywords: ['call', 'remind', 'task'], permission: 'followups.view' },
+  { name: 'Appointments', path: '/appointments', keywords: ['meeting', 'counseling', 'schedule'], permission: 'appointments.view' },
+  { name: 'Applications', path: '/applications', keywords: ['offer letter', 'admission', 'university'], permission: 'applications.view' },
+  { name: 'Visa Processing', path: '/visa', keywords: ['embassy', 'cas', 'coe', 'permit'], permission: 'visa.view' },
+  { name: 'Classes & Batches', path: '/classes', keywords: ['ielts', 'pte', 'toefl', 'batch', 'tuition'], permission: 'classes.view' },
+  { name: 'Fees & Payments', path: '/fees', keywords: ['finance', 'receipt', 'invoice', 'due'], permission: 'fees.view' },
+  { name: 'Reports', path: '/reports', keywords: ['analytics', 'export', 'conversion'], permission: 'reports.view' },
+  { name: 'Settings', path: '/settings', keywords: ['profile', 'account', 'password'], permission: 'settings.manage' },
 ]
 
 export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
@@ -132,9 +135,12 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
         ).slice(0, 4)
       : []
 
-    const pageMatches = navPages.filter(
-      (p) => (p.name ?? '').toLowerCase().includes(q) || (p.keywords || []).some((k) => (k ?? '').toLowerCase().includes(q))
-    ).slice(0, 3)
+    const pageMatches = navPages
+      .filter((p) => !p.permission || hasPermission(currentUser.role, p.permission))
+      .filter(
+        (p) => (p.name ?? '').toLowerCase().includes(q) || (p.keywords || []).some((k) => (k ?? '').toLowerCase().includes(q))
+      )
+      .slice(0, 3)
 
     return { studentMatches, leadMatches, uniMatches, pageMatches }
   }, [currentUser, query, searchScopes, activeStudents, activeLeads, apiUniversitiesData])

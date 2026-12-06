@@ -1,5 +1,6 @@
 import type { ApiStudent } from '@/api/student-api'
 import type { Student, StudyLevel } from '@/types'
+import { resolveLeadCategory } from './lead-category'
 
 function parseLevelFromNotes(notes: string | null): StudyLevel {
   if (!notes) return 'bachelor'
@@ -127,6 +128,8 @@ export function adaptApiStudentToStudent(apiStudent: ApiStudent): Student {
     createdAt: apiStudent.createdAt,
     tags: [apiStudent.currentStage],
     isClassOnly,
+    leadCategory: resolveLeadCategory(apiStudent),
+    enrollments: Array.isArray(apiStudent.enrollments) ? apiStudent.enrollments : [],
     ...(resolvedBranchId ? { branchId: resolvedBranchId } : {}),
   } as Student
 }

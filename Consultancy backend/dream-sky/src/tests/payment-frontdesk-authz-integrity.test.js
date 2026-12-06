@@ -286,15 +286,40 @@ test("5. Unauthorized roles rejected (403) and FRONT_DESK cannot delete payments
     (err) => err.statusCode === 403
   );
 
-  // Verify route middleware blocks COUNSELOR on POST /api/payments and POST /api/payments/:id/transactions
-  for (const pathCheck of ["/", "/:id/transactions"]) {
+  // Verify route middleware blocks COUNSELOR, BRANCH_ADMIN, and TEACHER on write/remind endpoints,
+  // and blocks COUNSELOR and BRANCH_ADMIN on read endpoints too
+  for (const pathCheck of ["/", "/:id/transactions", "/:id/remind"]) {
     const layer = paymentRoutes.stack.find((l) => l.route && l.route.path === pathCheck && l.route.methods.post);
     const roleMiddleware = layer.route.stack[1].handle;
-    let errCaptured = null;
-    await roleMiddleware({ user: { id: "c-1", role: "COUNSELOR" } }, {}, (e) => {
-      errCaptured = e;
-    });
-    assert.equal(errCaptured.statusCode, 403);
+    for (const deniedRole of ["COUNSELOR", "BRANCH_ADMIN", "TEACHER"]) {
+      let errCaptured = null;
+      await roleMiddleware({ user: { id: `u-${deniedRole}`, role: deniedRole } }, {}, (e) => {
+        errCaptured = e;
+      });
+      assert.equal(errCaptured?.statusCode, 403, `Expected 403 on POST ${pathCheck} for ${deniedRole}`);
+    }
+  }
+
+  for (const pathCheck of ["/", "/outstanding-summary"]) {
+    const layer = paymentRoutes.stack.find((l) => l.route && l.route.path === pathCheck && l.route.methods.get);
+    const roleMiddleware = layer.route.stack[1].handle;
+    for (const deniedRole of ["COUNSELOR", "BRANCH_ADMIN", "STUDENT", "REFERRAL_AGENT"]) {
+      let errCaptured = null;
+      await roleMiddleware({ user: { id: `u-${deniedRole}`, role: deniedRole } }, {}, (e) => {
+        errCaptured = e;
+      });
+      assert.equal(errCaptured?.statusCode, 403, `Expected 403 on GET ${pathCheck} for ${deniedRole}`);
+    }
+    for (const allowedRole of ["SUPER_ADMIN", "FRONT_DESK", "TEACHER"]) {
+      let nextCalled = false;
+      let errCaptured = undefined;
+      await roleMiddleware({ user: { id: `u-${allowedRole}`, role: allowedRole } }, {}, (e) => {
+        nextCalled = true;
+        errCaptured = e;
+      });
+      assert.equal(nextCalled, true, `Expected next() called on GET ${pathCheck} for ${allowedRole}`);
+      assert.equal(errCaptured, undefined, `Expected GET ${pathCheck} allowed for ${allowedRole}`);
+    }
   }
 });
 
@@ -358,11 +383,13 @@ test("6. Reminder validation: blocks zero due, invalid email, and duplicate cool
   }
 });
 
-test("7. Payment method mapping supports CASH, BANK_TRANSFER, CARD, CHEQUE; role matrix enforces BRANCH_ADMIN, COUNSELOR, TEACHER, STUDENT, REFERRAL_AGENT", async () => {
+test("7. Payment method mapping supports CASH, BANK_TRANSFER, CARD, CHEQUE; role matrix allows SUPER_ADMIN/FRONT_DESK write, TEACHER view-only, and denies BRANCH_ADMIN, COUNSELOR, STUDENT, REFERRAL_AGENT", async () => {
   const origPayFind = prisma.payment.findUnique;
+  const origStudentFind = prisma.student.findUnique;
   const origTx = prisma.$transaction;
 
   const methodsSeen = [];
+  prisma.student.findUnique = async () => makeStudent("br-1", "c-1");
   prisma.payment.findUnique = async () => ({
     id: "pay-methods",
     studentId: "stu-1",
@@ -392,38 +419,70 @@ test("7. Payment method mapping supports CASH, BANK_TRANSFER, CARD, CHEQUE; role
     for (const inputMethod of ["Cash", "Fonepay", "Card", "Cheque"]) {
       await paymentService.addTransaction(
         { paymentId: "pay-methods", amount: 1000, paymentMethod: inputMethod },
-        { id: "ba-1", role: "BRANCH_ADMIN", branchId: "br-1" }
+        { id: "fd-1", role: "FRONT_DESK", branchId: "br-1" }
       );
     }
     assert.deepEqual(methodsSeen, ["CASH", "BANK_TRANSFER", "CARD", "CHEQUE"]);
 
-    // BRANCH_ADMIN cross-branch denied
+    // TEACHER has view-only access (branch-scoped or assigned class), and write actions are denied (403)
+    const teacherView = await paymentService.getPaymentById("pay-methods", { id: "t-1", role: "TEACHER", branchId: "br-1" });
+    assert.equal(teacherView.id, "pay-methods");
+
+    await assert.rejects(
+      () => paymentService.getPaymentById("pay-methods", { id: "t-2", role: "TEACHER", branchId: "br-2" }),
+      (err) => err.statusCode === 403
+    );
+    await assert.rejects(
+      () =>
+        paymentService.createPayment(
+          { studentId: "stu-1", feeCategory: "Class Fee", totalAmount: 5000 },
+          { id: "t-1", role: "TEACHER", branchId: "br-1" }
+        ),
+      (err) => err.statusCode === 403
+    );
+    await assert.rejects(
+      () =>
+        paymentService.updatePayment(
+          { id: "pay-methods", totalAmount: 22000 },
+          { id: "t-1", role: "TEACHER", branchId: "br-1" }
+        ),
+      (err) => err.statusCode === 403
+    );
     await assert.rejects(
       () =>
         paymentService.addTransaction(
           { paymentId: "pay-methods", amount: 1000, paymentMethod: "Cash" },
-          { id: "ba-2", role: "BRANCH_ADMIN", branchId: "br-2" }
+          { id: "t-1", role: "TEACHER", branchId: "br-1" }
         ),
       (err) => err.statusCode === 403
     );
 
-    // COUNSELOR reminder allowed for assigned student, denied for unassigned/other counselor
-    const own = await paymentService.getPaymentById("pay-methods", { id: "c-1", role: "COUNSELOR" });
-    assert.equal(own.id, "pay-methods");
-    await assert.rejects(
-      () => paymentService.getPaymentById("pay-methods", { id: "c-other", role: "COUNSELOR" }),
-      (err) => err.statusCode === 403
-    );
-
-    // TEACHER, STUDENT, REFERRAL_AGENT denied
-    for (const role of ["TEACHER", "STUDENT", "REFERRAL_AGENT"]) {
+    // BRANCH_ADMIN, COUNSELOR, STUDENT, REFERRAL_AGENT denied across read and write
+    for (const role of ["BRANCH_ADMIN", "COUNSELOR", "STUDENT", "REFERRAL_AGENT"]) {
       await assert.rejects(
-        () => paymentService.getPaymentById("pay-methods", { id: `u-${role}`, role }),
+        () => paymentService.getPaymentById("pay-methods", { id: `u-${role}`, role, branchId: "br-1" }),
+        (err) => err.statusCode === 403
+      );
+      await assert.rejects(
+        () => paymentService.listPayments({}, { id: `u-${role}`, role, branchId: "br-1" }),
+        (err) => err.statusCode === 403
+      );
+      await assert.rejects(
+        () => paymentService.getOutstandingSummary({ id: `u-${role}`, role, branchId: "br-1" }),
+        (err) => err.statusCode === 403
+      );
+      await assert.rejects(
+        () =>
+          paymentService.addTransaction(
+            { paymentId: "pay-methods", amount: 1000, paymentMethod: "Cash" },
+            { id: `u-${role}`, role, branchId: "br-1" }
+          ),
         (err) => err.statusCode === 403
       );
     }
   } finally {
     prisma.payment.findUnique = origPayFind;
+    prisma.student.findUnique = origStudentFind;
     prisma.$transaction = origTx;
   }
 });

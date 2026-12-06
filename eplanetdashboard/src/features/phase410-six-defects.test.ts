@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasPermission } from '@/lib/rbac'
+import { getNavItems } from '@/components/layout/nav-items'
+import { resolveLeadCategory } from '@/lib/lead-category'
 import { defaultStudentFilters } from '@/features/students/components/student-filters'
 
 const rootDir = path.resolve(__dirname, '..')
@@ -13,7 +15,7 @@ describe('Phase 4.10 Six-Defect Resolution', () => {
       'utf8'
     )
     expect(file).not.toContain('Fee creation is locked during read-only verification')
-    expect(file).toContain("const canCreateFee = ['super_admin', 'branch_admin', 'front_desk'].includes(currentUser.role)")
+    expect(file).toContain("const canCreateFee = ['super_admin', 'front_desk'].includes(currentUser.role)")
     expect(file).toContain('Paid amount cannot exceed total amount')
   })
 
@@ -98,5 +100,38 @@ describe('Phase 4.10 Six-Defect Resolution', () => {
     expect(profileFile).toContain("const canViewApplications = hasPermission(currentUser?.role ?? 'student', 'applications.view')")
     expect(profileFile).toContain("const visibleTabs = tabs.filter((tab) => tab.id !== 'applications' || canViewApplications)")
     expect(profileFile).toContain('{canViewApplications && (')
+  })
+
+  it('Fees RBAC: allows Super Admin, Front Desk, and Teacher (view-only) while blocking Counselor and Branch Admin', () => {
+    expect(hasPermission('super_admin', 'fees.view')).toBe(true)
+    expect(hasPermission('super_admin', 'fees.manage')).toBe(true)
+    expect(hasPermission('front_desk', 'fees.view')).toBe(true)
+    expect(hasPermission('front_desk', 'fees.manage')).toBe(true)
+    expect(hasPermission('teacher', 'fees.view')).toBe(true)
+    expect(hasPermission('teacher', 'fees.manage')).toBe(false)
+    expect(hasPermission('branch_admin', 'fees.view')).toBe(false)
+    expect(hasPermission('branch_admin', 'fees.manage')).toBe(false)
+    expect(hasPermission('counselor', 'fees.view')).toBe(false)
+    expect(hasPermission('counselor', 'fees.manage')).toBe(false)
+
+    expect(getNavItems('teacher').some((i) => i.to === '/fees')).toBe(true)
+    expect(getNavItems('front_desk').some((i) => i.to === '/fees')).toBe(true)
+    expect(getNavItems('super_admin').some((i) => i.to === '/fees')).toBe(true)
+    expect(getNavItems('branch_admin').some((i) => i.to === '/fees')).toBe(false)
+    expect(getNavItems('counselor').some((i) => i.to === '/fees')).toBe(false)
+  })
+
+  it('IELTS & PTE Leads: separate sidebar items exist and resolveLeadCategory classifies records', () => {
+    for (const role of ['super_admin', 'branch_admin', 'front_desk'] as const) {
+      const items = getNavItems(role)
+      expect(items.some((i) => i.to === '/leads/ielts')).toBe(true)
+      expect(items.some((i) => i.to === '/leads/pte')).toBe(true)
+    }
+
+    expect(resolveLeadCategory({ academicBackground: { leadCategory: 'IELTS' } })).toBe('IELTS')
+    expect(resolveLeadCategory({ academicBackground: { leadCategory: 'pte' } })).toBe('PTE')
+    expect(resolveLeadCategory({ academicBackground: { isClassOnly: true, course: 'IELTS' } })).toBe('IELTS')
+    expect(resolveLeadCategory({ academicBackground: { testPrepCourse: 'PTE' } })).toBe('PTE')
+    expect(resolveLeadCategory({ academicBackground: { preferredCountries: ['Australia'] } })).toBe('CONSULTANCY')
   })
 })

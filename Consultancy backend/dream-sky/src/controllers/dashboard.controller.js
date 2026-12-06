@@ -355,7 +355,6 @@ const getAdminMonitoring = async (req, res, next) => {
                 email: true,
                 phone: true,
                 currentStage: true,
-                leadStage: true,
                 assignedCounselorId: true,
                 assignedCounselor: { select: { id: true, firstName: true, lastName: true, email: true } },
                 academicBackground: true,
@@ -395,7 +394,7 @@ const getAdminMonitoring = async (req, res, next) => {
 
         for (const lead of leads) {
             const bg = lead.academicBackground && typeof lead.academicBackground === "object" ? lead.academicBackground : {};
-            const leadStage = String(lead.leadStage || bg.leadStage || (lead.assignedCounselorId ? "ASSIGNED" : "NEW")).toUpperCase();
+            const leadStage = String(bg.leadStage || (lead.assignedCounselorId ? "ASSIGNED" : "NEW")).toUpperCase();
 
             // Count by stage
             if (leadStage === "NEW") newLeadsCount++;

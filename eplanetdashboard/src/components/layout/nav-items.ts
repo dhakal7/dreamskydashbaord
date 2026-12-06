@@ -22,6 +22,8 @@ const all: Record<string, NavItem> = {
   reception: { label: 'Reception', to: '/reception', icon: CalendarCheck, permission: 'appointments.view' },
   students: { label: 'Students', to: '/students', icon: Users, permission: 'students.view' },
   leads: { label: 'Leads', to: '/leads', icon: UserPlus, permission: 'leads.view' },
+  ieltsLeads: { label: 'IELTS Leads', to: '/leads/ielts', icon: BookOpen, permission: 'leads.view' },
+  pteLeads: { label: 'PTE Leads', to: '/leads/pte', icon: Bookmark, permission: 'leads.view' },
   followUps: { label: 'Follow-ups', to: '/follow-ups', icon: CalendarClock, permission: 'followups.view' },
   appointments: { label: 'Appointments', to: '/appointments', icon: CalendarDays, permission: 'appointments.view' },
   applications: { label: 'Applications', to: '/applications', icon: FileStack, permission: 'applications.view' },
@@ -40,25 +42,25 @@ const all: Record<string, NavItem> = {
   commissionRules: { label: 'Commission Management', to: '/commissions?tab=rules', icon: Wallet, permission: 'commissions.view' },
   events: { label: 'Events', to: '/events', icon: CalendarDays, permission: 'events.view' },
   users: { label: 'Users', to: '/users', icon: UserCog, permission: 'users.view' },
-  fees: { label: 'Fees & Payments', to: '/fees', icon: DollarSign, permission: 'appointments.view' },
+  fees: { label: 'Fees & Payments', to: '/fees', icon: DollarSign, permission: 'fees.view' },
   auditLogs: { label: 'Activity Log', to: '/audit-logs', icon: ShieldAlert, permission: 'dashboard.view' },
 }
 
 const byRole: Record<Role, (keyof typeof all)[]> = {
   super_admin: [
-    'dashboard', 'students', 'leads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'dashboard', 'students', 'leads', 'ieltsLeads', 'pteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
   branch_admin: [
-    'dashboard', 'students', 'leads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
-    'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
+    'dashboard', 'students', 'leads', 'ieltsLeads', 'pteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'documents', 'universities', 'countries', 'courses', 'classes', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
-  front_desk: ['dashboard', 'reception', 'fees', 'leads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
+  front_desk: ['dashboard', 'reception', 'fees', 'leads', 'ieltsLeads', 'pteLeads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
   counselor: [
     'dashboard', 'students', 'leads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'commissions', 'events', 'reports', 'settings',
   ],
-  teacher: ['dashboard', 'classes', 'reports', 'settings'],
+  teacher: ['dashboard', 'classes', 'fees', 'reports', 'settings'],
   student: ['dashboard', 'appointments', 'applications', 'visa', 'documents', 'classes', 'materials', 'settings'],
   referral_agent: ['dashboard', 'leads', 'visaGranted', 'referrals', 'commissions', 'settings'],
 }

@@ -24,6 +24,8 @@ export type Permission =
   | 'courses.manage'
   | 'classes.view'
   | 'classes.manage'
+  | 'fees.view'
+  | 'fees.manage'
   | 'reports.view'
   | 'settings.manage'
   | 'commissions.view'
@@ -39,7 +41,7 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
     'followups.view', 'appointments.view', 'appointments.manage', 'applications.view', 'applications.manage',
     'visa.view', 'visa.manage', 'documents.view', 'documents.manage', 'universities.view',
     'countries.view', 'countries.manage', 'universities.view', 'universities.manage', 'courses.view', 'courses.manage',
-    'classes.view', 'classes.manage', 'reports.view', 'settings.manage',
+    'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'reports.view', 'settings.manage',
     'commissions.view', 'commission-rules.manage', 'events.view', 'events.manage',
     'users.view', 'users.manage',
   ],
@@ -55,7 +57,7 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
   front_desk: [
     'dashboard.view', 'leads.view', 'leads.manage', 'leads.change-stage', 'students.view', 'students.manage',
     'followups.view', 'appointments.view', 'appointments.manage',
-    'visa.view', 'documents.view', 'documents.manage', 'classes.view', 'classes.manage', 'events.view', 'events.manage', 'settings.manage',
+    'visa.view', 'documents.view', 'documents.manage', 'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'events.view', 'events.manage', 'settings.manage',
   ],
   counselor: [
     'dashboard.view', 'leads.view', 'leads.manage', 'leads.change-stage', 'students.view', 'students.manage',
@@ -63,7 +65,7 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
     'visa.view', 'visa.manage', 'documents.view', 'documents.manage',
     'commissions.view', 'events.view', 'reports.view', 'settings.manage',
   ],
-  teacher: ['dashboard.view', 'classes.view', 'reports.view', 'settings.manage', 'events.view'],
+  teacher: ['dashboard.view', 'classes.view', 'fees.view', 'reports.view', 'settings.manage', 'events.view'],
   student: ['dashboard.view', 'appointments.view', 'applications.view', 'visa.view', 'documents.view', 'classes.view', 'events.view', 'settings.manage'],
   referral_agent: ['dashboard.view', 'leads.view', 'visa.view', 'commissions.view', 'events.view', 'settings.manage'],
 }

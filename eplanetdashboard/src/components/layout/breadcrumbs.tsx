@@ -5,6 +5,8 @@ import { navItems } from './nav-items'
 const labelOverrides: Record<string, string> = {
   'follow-ups': 'Follow-ups',
   visa: 'Visa Processing',
+  ielts: 'IELTS Leads',
+  pte: 'PTE Leads',
 }
 
 export function Breadcrumbs() {

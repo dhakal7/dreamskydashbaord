@@ -7,9 +7,9 @@ const panelSource = fs.readFileSync(panelPath, 'utf8')
 
 describe('Phase 4.10.8 Front Desk Fee Management Panel', () => {
   it('enforces role-based action flags for fee management, reminders, and deletion', () => {
-    expect(panelSource).toContain("const canCreateFee = ['super_admin', 'branch_admin', 'front_desk'].includes(currentUser.role)")
+    expect(panelSource).toContain("const canCreateFee = ['super_admin', 'front_desk'].includes(currentUser.role)")
     expect(panelSource).toContain('const canManageFees = canCreateFee')
-    expect(panelSource).toContain("const canSendReminder = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser.role)")
+    expect(panelSource).toContain("const canSendReminder = ['super_admin', 'front_desk'].includes(currentUser.role)")
     expect(panelSource).toContain("const canDeleteFee = currentUser.role === 'super_admin'")
     expect(panelSource).toContain('{canManageFees && !isPaid && !isCancelled && (')
     expect(panelSource).toContain('{!isPaid && !isCancelled && canSendReminder && (')
