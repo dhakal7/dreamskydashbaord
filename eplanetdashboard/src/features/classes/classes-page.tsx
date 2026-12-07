@@ -517,10 +517,7 @@ export default function ClassesPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
-                <Link to="/leads/ielts">IELTS Leads</Link>
-              </Button>
-              <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
-                <Link to="/leads/pte">PTE Leads</Link>
+                <Link to="/leads/ielts-pte">IELTS / PTE Leads</Link>
               </Button>
               <Button size="sm" className="gap-1.5 text-xs h-8" onClick={() => setCaptureDialogOpen(true)}>
                 <PlusIcon className="size-3.5" />

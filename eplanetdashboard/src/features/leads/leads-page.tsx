@@ -101,18 +101,11 @@ export default function LeadsPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {currentUser.role !== 'counselor' && (
-              <>
-                <Button variant="outline" size="sm" asChild>
-                  <Link to="/leads/ielts">
-                    <BookOpen className="size-3.5" /> IELTS ({ieltsCount})
-                  </Link>
-                </Button>
-                <Button variant="outline" size="sm" asChild>
-                  <Link to="/leads/pte">
-                    <BookOpen className="size-3.5" /> PTE ({pteCount})
-                  </Link>
-                </Button>
-              </>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/leads/ielts-pte">
+                  <BookOpen className="size-3.5" /> IELTS / PTE Leads ({ieltsCount + pteCount})
+                </Link>
+              </Button>
             )}
             {canManageLeads && (
               <Button size="sm" onClick={() => setIsLeadDialogOpen(true)}>

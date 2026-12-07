@@ -121,11 +121,12 @@ describe('Phase 4.10 Six-Defect Resolution', () => {
     expect(getNavItems('counselor').some((i) => i.to === '/fees')).toBe(false)
   })
 
-  it('IELTS & PTE Leads: separate sidebar items exist and resolveLeadCategory classifies records', () => {
+  it('IELTS & PTE Leads: unified IELTS / PTE sidebar item exists and resolveLeadCategory classifies records', () => {
     for (const role of ['super_admin', 'branch_admin', 'front_desk'] as const) {
       const items = getNavItems(role)
-      expect(items.some((i) => i.to === '/leads/ielts')).toBe(true)
-      expect(items.some((i) => i.to === '/leads/pte')).toBe(true)
+      expect(items.some((i) => i.to === '/leads/ielts-pte' && i.label === 'IELTS / PTE Leads')).toBe(true)
+      expect(items.some((i) => i.to === '/leads/ielts')).toBe(false)
+      expect(items.some((i) => i.to === '/leads/pte')).toBe(false)
     }
 
     expect(resolveLeadCategory({ academicBackground: { leadCategory: 'IELTS' } })).toBe('IELTS')

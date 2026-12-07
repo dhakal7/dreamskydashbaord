@@ -22,8 +22,7 @@ const all: Record<string, NavItem> = {
   reception: { label: 'Reception', to: '/reception', icon: CalendarCheck, permission: 'appointments.view' },
   students: { label: 'Students', to: '/students', icon: Users, permission: 'students.view' },
   leads: { label: 'Leads', to: '/leads', icon: UserPlus, permission: 'leads.view' },
-  ieltsLeads: { label: 'IELTS Leads', to: '/leads/ielts', icon: BookOpen, permission: 'leads.view' },
-  pteLeads: { label: 'PTE Leads', to: '/leads/pte', icon: Bookmark, permission: 'leads.view' },
+  ieltsPteLeads: { label: 'IELTS / PTE Leads', to: '/leads/ielts-pte', icon: BookOpen, permission: 'leads.view' },
   followUps: { label: 'Follow-ups', to: '/follow-ups', icon: CalendarClock, permission: 'followups.view' },
   appointments: { label: 'Appointments', to: '/appointments', icon: CalendarDays, permission: 'appointments.view' },
   applications: { label: 'Applications', to: '/applications', icon: FileStack, permission: 'applications.view' },
@@ -48,14 +47,14 @@ const all: Record<string, NavItem> = {
 
 const byRole: Record<Role, (keyof typeof all)[]> = {
   super_admin: [
-    'dashboard', 'students', 'leads', 'ieltsLeads', 'pteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'dashboard', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
   branch_admin: [
-    'dashboard', 'students', 'leads', 'ieltsLeads', 'pteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'dashboard', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'universities', 'countries', 'courses', 'classes', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
-  front_desk: ['dashboard', 'reception', 'fees', 'leads', 'ieltsLeads', 'pteLeads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
+  front_desk: ['dashboard', 'reception', 'fees', 'leads', 'ieltsPteLeads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
   counselor: [
     'dashboard', 'students', 'leads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'commissions', 'events', 'reports', 'settings',

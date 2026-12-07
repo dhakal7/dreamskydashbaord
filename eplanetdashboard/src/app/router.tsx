@@ -9,8 +9,7 @@ import { useAuthStore } from '@/store/auth-store'
 
 const DashboardPage = lazy(() => import('@/features/dashboard/dashboard-page'))
 const LeadsPage = lazy(() => import('@/features/leads/leads-page'))
-const IeltsLeadsPage = lazy(() => import('@/features/leads/ielts-leads-page'))
-const PteLeadsPage = lazy(() => import('@/features/leads/pte-leads-page'))
+const IeltsPteLeadsPage = lazy(() => import('@/features/leads/ielts-pte-leads-page'))
 const StudentsPage = lazy(() => import('@/features/students/students-page'))
 const StudentProfilePage = lazy(() => import('@/features/students/student-profile-page'))
 const FollowUpsPage = lazy(() => import('@/features/followups/followups-page'))
@@ -72,8 +71,9 @@ export const router = createBrowserRouter([
       { path: 'reception', element: <RoleGuard roles={['super_admin', 'branch_admin', 'front_desk']}><ReceptionPage /></RoleGuard> },
       { path: 'fees', element: <RoleGuard roles={['super_admin', 'front_desk', 'teacher']}><FeesPage /></RoleGuard> },
       { path: 'leads', element: protectedPage(<LeadsPage />, 'leads.view') },
-      { path: 'leads/ielts', element: protectedPage(<IeltsLeadsPage />, 'leads.view') },
-      { path: 'leads/pte', element: protectedPage(<PteLeadsPage />, 'leads.view') },
+      { path: 'leads/ielts-pte', element: protectedPage(<IeltsPteLeadsPage />, 'leads.view') },
+      { path: 'leads/ielts', element: <Navigate to="/leads/ielts-pte?tab=ielts" replace /> },
+      { path: 'leads/pte', element: <Navigate to="/leads/ielts-pte?tab=pte" replace /> },
       { path: 'students', element: protectedPage(<StudentsPage />, 'students.view') },
       { path: 'students/:id', element: protectedPage(<StudentProfilePage />, 'students.view') },
       { path: 'follow-ups', element: protectedPage(<FollowUpsPage />, 'followups.view') },

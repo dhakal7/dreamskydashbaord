@@ -1,1 +1,0 @@
-import{x as e}from"./card-CPvKk3Ty.js";import{t}from"./test-prep-leads-page-kZwSP173.js";var n=e();function r(){return(0,n.jsx)(t,{category:`PTE`})}export{r as default};
