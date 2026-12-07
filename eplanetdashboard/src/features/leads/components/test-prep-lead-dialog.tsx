@@ -29,6 +29,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { useLeadsStore } from '../store'
 import { classes as mockClasses } from '@/mock/classes'
 import type { Lead, LeadSource } from '@/types'
+import { DuplicateLeadWarning } from './duplicate-lead-warning'
 
 interface TestPrepLeadDialogProps {
   open: boolean
@@ -321,6 +322,13 @@ export function TestPrepLeadDialog({
               </Select>
             </div>
           </div>
+
+          <DuplicateLeadWarning
+            phone={phone}
+            email={email}
+            excludeId={leadToEdit?.id}
+            onNavigateExisting={() => onOpenChange(false)}
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">

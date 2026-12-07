@@ -40,6 +40,7 @@ export interface NotificationListParams {
   status?: string
   read?: boolean | string
   channel?: string
+  recipientUserId?: string
 }
 
 export interface NotificationListResponse {
@@ -59,6 +60,9 @@ export const notificationApi = {
   },
   markAllAsRead(): Promise<{ success: boolean; count: number }> {
     return api.patch('/notifications/read-all')
+  },
+  sendDirect(body: { to: string; subject: string; body: string }): Promise<{ success: boolean; messageId?: string; skipped?: boolean; reason?: string; error?: string }> {
+    return api.post('/notifications/send', body)
   },
 
   // ── Templates (SUPER_ADMIN only) ──────────────────────────────────────────

@@ -3,6 +3,7 @@ require("dotenv").config({ override: false });
 const app = require("./app");
 const prisma = require("./prisma");
 const { startNotificationPoller, stopNotificationPoller } = require("./services/notification.poller");
+const { startOverdueAlertMonitor, stopOverdueAlertMonitor } = require("./services/staff-monitoring.service");
 
 const PORT = process.env.PORT || 5000;
 
@@ -22,6 +23,7 @@ async function handleGracefulShutdown(signal = "SIGTERM", options = {}) {
   console.log(`[Server] Received ${signal}. Initiating graceful shutdown...`);
 
   const pollerStopper = options.stopNotificationPoller || stopNotificationPoller;
+  stopOverdueAlertMonitor();
   const targetServer = options.server || server;
   const targetPrisma = options.prismaClient || prisma;
   const pollerTimeoutMs = typeof options.pollerTimeoutMs === "number" ? options.pollerTimeoutMs : 10_000;
@@ -117,6 +119,7 @@ function startServer() {
     } else {
       console.log("[Notification Poller] Background reminder poller is disabled (ENABLE_NOTIFICATION_POLLER !== 'true').");
     }
+    startOverdueAlertMonitor();
   });
   return server;
 }

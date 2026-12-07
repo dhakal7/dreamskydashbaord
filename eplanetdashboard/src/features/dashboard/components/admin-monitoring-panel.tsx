@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -9,15 +10,19 @@ import {
   Search,
   CheckCircle2,
   Sparkles,
+  BookOpen,
+  ArrowUpRight,
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { dashboardApi, type AdminMonitoringData } from '@/api/dashboard-api'
 import { cn } from '@/lib/utils'
 
 export function AdminMonitoringPanel() {
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
 
@@ -126,7 +131,7 @@ export function AdminMonitoringPanel() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-48">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
               <Input
@@ -147,8 +152,19 @@ export function AdminMonitoringPanel() {
                 <SelectItem value="UNPROCESSED_NEW_LEAD">Unprocessed Leads (&gt;24h)</SelectItem>
                 <SelectItem value="INACTIVE_ASSIGNED_LEAD">Inactive Leads (&gt;48h)</SelectItem>
                 <SelectItem value="MISSED_APPOINTMENT">Missed Appointments</SelectItem>
+                <SelectItem value="MISSED_CLASS_ATTENDANCE">Missed Attendance</SelectItem>
               </SelectContent>
             </Select>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1"
+              onClick={() => navigate('/staff-monitoring')}
+            >
+              Staff Monitoring
+              <ArrowUpRight className="size-3.5" />
+            </Button>
           </div>
         </div>
 
@@ -177,13 +193,15 @@ export function AdminMonitoringPanel() {
                       task.type === 'OVERDUE_FOLLOW_UP' && 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400',
                       task.type === 'UNPROCESSED_NEW_LEAD' && 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400',
                       task.type === 'INACTIVE_ASSIGNED_LEAD' && 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-400',
-                      task.type === 'MISSED_APPOINTMENT' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400'
+                      task.type === 'MISSED_APPOINTMENT' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400',
+                      task.type === 'MISSED_CLASS_ATTENDANCE' && 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-400'
                     )}
                   >
                     {task.type === 'OVERDUE_FOLLOW_UP' && <PhoneCall className="size-3.5" />}
                     {task.type === 'UNPROCESSED_NEW_LEAD' && <Clock className="size-3.5" />}
                     {task.type === 'INACTIVE_ASSIGNED_LEAD' && <UserCheck className="size-3.5" />}
                     {task.type === 'MISSED_APPOINTMENT' && <Calendar className="size-3.5" />}
+                    {task.type === 'MISSED_CLASS_ATTENDANCE' && <BookOpen className="size-3.5" />}
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -206,6 +224,23 @@ export function AdminMonitoringPanel() {
             ))
           )}
         </div>
+
+        {filteredTasks.length > 10 && (
+          <div className="mt-3 flex items-center justify-between border-t pt-3">
+            <span className="text-xs text-muted-foreground">
+              Showing 10 of {filteredTasks.length} overdue tasks
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-primary"
+              onClick={() => navigate('/staff-monitoring?tab=alerts')}
+            >
+              View all overdue tasks &amp; alerts
+              <ArrowUpRight className="ml-1 size-3.5" />
+            </Button>
+          </div>
+        )}
       </Card>
     </div>
   )

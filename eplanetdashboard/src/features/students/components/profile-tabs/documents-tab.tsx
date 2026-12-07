@@ -1,10 +1,21 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { Download, CheckCircle2, AlertTriangle, Send, AlertCircle, RefreshCw } from 'lucide-react'
+import { Download, CheckCircle2, AlertTriangle, Send, AlertCircle, RefreshCw, Mail, MessageSquare, Copy } from 'lucide-react'
+import { toast } from 'sonner'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Progress } from '@/components/ui/progress'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { DocumentStatusBadge } from '@/components/shared/status-badges'
 import { useDocumentsStore } from '@/features/documents/store'
 import { useRemindersStore } from '@/features/documents/reminders-store'
@@ -12,36 +23,18 @@ import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { isMockMode } from '@/lib/api-client'
 import { useDocuments, useDownloadDocument } from '@/hooks/use-documents'
+import { notificationApi } from '@/api/notification-api'
+import { followUpApi } from '@/api/followup-api'
+import { buildMissingDocsMessage, evaluateDocumentChecklist } from '@/features/students/lib/document-checklist'
 import type { Student, DocumentType, StudentDocument } from '@/types'
 
 dayjs.extend(relativeTime)
 
-const ALL_DOC_TYPES: DocumentType[] = [
-  'passport',
-  'citizenship',
-  'academic',
-  'cv',
-  'sop',
-  'recommendation',
-  'financial',
-  'offer_letter',
-  'visa_letter',
-]
-
-const DOC_TYPE_LABELS: Record<DocumentType, string> = {
-  passport: 'Passport',
-  citizenship: 'Citizenship',
-  academic: 'Academic',
-  cv: 'CV',
-  sop: 'SOP',
-  recommendation: 'Recommendation Letter',
-  financial: 'Financial',
-  offer_letter: 'Offer Letter',
-  visa_letter: 'Visa Letter',
-}
-
-function getDocForType(docs: StudentDocument[], type: DocumentType) {
-  return docs.find((d) => d.type.toLowerCase() === type.toLowerCase())
+function buildWhatsAppUrl(phone: string, text: string): string {
+  const digits = phone.replace(/\D/g, '')
+  if (!digits) return ''
+  const normalized = digits.length === 10 && digits.startsWith('9') ? `977${digits}` : digits
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`
 }
 
 function hasRecentReminder(
@@ -64,6 +57,11 @@ export function DocumentsTab({ student }: { student: Student }) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const { reminders, sendReminder } = useRemindersStore()
   const downloadDoc = useDownloadDocument()
+
+  const [requestOpen, setRequestOpen] = useState(false)
+  const [selectedDocLabels, setSelectedDocLabels] = useState<string[]>([])
+  const [customMessage, setCustomMessage] = useState('')
+  const [isSendingEmail, setIsSendingEmail] = useState(false)
 
   const {
     data: apiDocsData,
@@ -99,6 +97,8 @@ export function DocumentsTab({ student }: { student: Student }) {
       reviewedAt: d.reviewedAt,
     }))
   }, [mockMode, mockDocs, apiDocsData, student.id, student.name])
+
+  const checklist = useMemo(() => evaluateDocumentChecklist(studentDocs), [studentDocs])
 
   if (!mockMode && isLoading) {
     return (
@@ -145,28 +145,129 @@ export function DocumentsTab({ student }: { student: Student }) {
     )
   }
 
-  const uploadedTypes = new Set(
-    studentDocs.filter((d) => d.status !== 'rejected').map((d) => d.type.toLowerCase())
-  )
-  const docsUploaded = studentDocs.filter((d) => d.status !== 'rejected').length
-  const docsRequired = ALL_DOC_TYPES.length
   const canRemind = hasPermission(currentUser.role, 'documents.manage')
+  const validStudentEmail =
+    student.email &&
+    student.email.includes('@') &&
+    !student.email.endsWith('@no-email.internal') &&
+    !student.email.endsWith('@walkin.dreamsky')
+      ? student.email
+      : ''
+
+  const openRequestDialog = (initialLabels?: string[]) => {
+    const labels = initialLabels && initialLabels.length > 0
+      ? initialLabels
+      : checklist.missingItems.map((m) => m.item.label)
+    setSelectedDocLabels(labels)
+    setCustomMessage(buildMissingDocsMessage(student.name, labels))
+    setRequestOpen(true)
+  }
+
+  const handleToggleDocLabel = (label: string, checked: boolean) => {
+    const next = checked
+      ? Array.from(new Set([...selectedDocLabels, label]))
+      : selectedDocLabels.filter((l) => l !== label)
+    setSelectedDocLabels(next)
+    setCustomMessage(buildMissingDocsMessage(student.name, next))
+  }
+
+  const handleSendMissingEmail = async () => {
+    if (!validStudentEmail || !customMessage.trim()) return
+    setIsSendingEmail(true)
+    try {
+      await notificationApi.sendDirect({
+        to: validStudentEmail,
+        subject: 'Pending Documents Required — DreamSky Education Consultancy',
+        body: customMessage,
+      })
+      if (!mockMode) {
+        await followUpApi
+          .create({
+            studentId: student.id,
+            channel: 'EMAIL',
+            direction: 'OUTBOUND',
+            content: `Requested missing documents via Email: ${selectedDocLabels.join(', ')}`,
+          })
+          .catch(() => {})
+      }
+      toast.success(`Document request sent to ${validStudentEmail}`)
+      setRequestOpen(false)
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to send email request')
+    } finally {
+      setIsSendingEmail(false)
+    }
+  }
+
+  const handleSendMissingWhatsApp = () => {
+    if (!student.phone) return
+    const url = buildWhatsAppUrl(student.phone, customMessage)
+    if (!url) return
+    window.open(url, '_blank', 'noopener,noreferrer')
+    if (!mockMode) {
+      followUpApi
+        .create({
+          studentId: student.id,
+          channel: 'WHATSAPP',
+          direction: 'OUTBOUND',
+          content: `Requested missing documents via WhatsApp: ${selectedDocLabels.join(', ')}`,
+        })
+        .catch(() => {})
+    }
+    toast.success('Opened WhatsApp and logged follow-up')
+    setRequestOpen(false)
+  }
+
+  const handleCopyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(customMessage)
+      toast.success('Missing documents message copied to clipboard')
+    } catch {
+      toast.error('Unable to copy message')
+    }
+  }
 
   return (
     <div className="space-y-5">
       {/* ── Progress Summary ── */}
       <Card className="p-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="text-sm font-medium">
-              {docsUploaded} of {docsRequired} required documents uploaded
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium">
+                {checklist.uploadedCount} of {checklist.totalCount} checklist documents uploaded
+              </p>
+              <Badge variant="success" className="text-[10px] py-0">
+                {checklist.verifiedCount} Verified
+              </Badge>
+              {checklist.missingCount > 0 && (
+                <Badge variant="warning" className="text-[10px] py-0">
+                  {checklist.missingCount} Pending
+                </Badge>
+              )}
+            </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {docsRequired - docsUploaded} document{docsRequired - docsUploaded !== 1 ? 's' : ''} still needed
+              {checklist.missingCount > 0
+                ? `${checklist.missingCount} document${checklist.missingCount !== 1 ? 's' : ''} still needed`
+                : 'All standard checklist documents have been uploaded.'}
             </p>
           </div>
-          <div className="w-44">
-            <Progress value={Math.min(100, (docsUploaded / docsRequired) * 100)} />
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-36">
+              <Progress value={Math.min(100, (checklist.uploadedCount / checklist.totalCount) * 100)} />
+            </div>
+            {canRemind && checklist.missingItems.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs gap-1.5"
+                onClick={() => openRequestDialog()}
+              >
+                <Send className="size-3.5" />
+                Request Missing Docs
+              </Button>
+            )}
           </div>
         </div>
       </Card>
@@ -174,30 +275,28 @@ export function DocumentsTab({ student }: { student: Student }) {
       {/* ── Document Checklist ── */}
       <Card>
         <div className="divide-y divide-border">
-          {ALL_DOC_TYPES.map((type) => {
-            const doc = getDocForType(studentDocs, type)
-            const isUploaded = uploadedTypes.has(type.toLowerCase())
-
+          {checklist.rows.map(({ item, matchedDoc: doc, isUploaded }) => {
+            const reminderKey = item.key as DocumentType
             return (
-              <div key={type} className="flex items-center justify-between px-4 py-2.5">
+              <div key={item.key} className="flex items-center justify-between px-4 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {isUploaded ? (
                     <CheckCircle2 className="size-4 shrink-0 text-green-600" />
                   ) : (
                     <AlertTriangle className="size-4 shrink-0 text-amber-500" />
                   )}
-                  <span className="text-sm">{DOC_TYPE_LABELS[type]}</span>
+                  <span className="text-sm">{item.label}</span>
                   {doc && (
                     <DocumentStatusBadge status={doc.status} className="shrink-0 text-[10px] py-0" />
                   )}
                 </div>
                 <div className="shrink-0">
                   {!isUploaded && canRemind && (
-                    hasRecentReminder(reminders, student.id, type) ? (
+                    hasRecentReminder(reminders, student.id, reminderKey) ? (
                       <span className="text-xs text-muted-foreground">
                         Reminded {dayjs(
                           reminders.find(
-                            (r) => r.studentId === student.id && r.docType === type
+                            (r) => r.studentId === student.id && r.docType === reminderKey
                           )!.sentAt
                         ).fromNow()} ago
                       </span>
@@ -206,18 +305,19 @@ export function DocumentsTab({ student }: { student: Student }) {
                         variant="ghost"
                         size="sm"
                         className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
-                        onClick={() =>
+                        onClick={() => {
                           sendReminder(
                             student.id,
                             student.name,
-                            type,
+                            reminderKey,
                             currentUser.name,
                             currentUser.role
                           )
-                        }
+                          openRequestDialog([item.label])
+                        }}
                       >
                         <Send className="size-3" />
-                        Send Reminder
+                        Request
                       </Button>
                     )
                   )}
@@ -279,6 +379,80 @@ export function DocumentsTab({ student }: { student: Student }) {
           </table>
         </div>
       )}
+
+      <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Send className="size-4 text-primary" />
+              Request Missing Documents
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Select the pending documents for {student.name} and send via Email, WhatsApp, or copy the message.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-xs font-semibold">Pending Documents</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto rounded-lg border p-2.5">
+                {checklist.missingItems.map(({ item }) => {
+                  const checked = selectedDocLabels.includes(item.label)
+                  return (
+                    <label key={item.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(v) => handleToggleDocLabel(item.label, Boolean(v))}
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Message Preview</label>
+              <textarea
+                rows={7}
+                value={customMessage}
+                onChange={(e) => setCustomMessage(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={handleCopyMessage} className="gap-1.5">
+              <Copy className="size-3.5" />
+              Copy
+            </Button>
+            {student.phone && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSendMissingWhatsApp}
+                className="gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
+              >
+                <MessageSquare className="size-3.5" />
+                WhatsApp
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={!validStudentEmail || !customMessage.trim() || isSendingEmail}
+              onClick={handleSendMissingEmail}
+              className="gap-1.5"
+              title={!validStudentEmail ? 'Student has no valid email address' : undefined}
+            >
+              <Mail className="size-3.5" />
+              {isSendingEmail ? 'Sending...' : 'Send Email'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

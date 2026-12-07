@@ -521,9 +521,27 @@ const createStudent = async (data, currentUser = null) => {
     }
 
     // Record the initial stage in history
+    const createdById = currentUser ? (currentUser.userId || currentUser.id || null) : null;
     await prisma.pipelineStageHistory.create({
-        data: { studentId: student.id, stage: initialStage },
+        data: {
+            studentId: student.id,
+            stage: initialStage,
+            ...(createdById ? { changedById: createdById } : {}),
+        },
     });
+
+    if (createdById && prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        prisma.auditLog.create({
+            data: {
+                actorId: createdById,
+                entity: "Student",
+                entityId: student.id,
+                field: "created",
+                oldValue: null,
+                newValue: initialStage,
+            },
+        }).catch(() => {});
+    }
 
     if (initialStage === "ENROLLED") {
         const provisionResult = await provisionPortalAndSendWelcome(student);
@@ -2348,6 +2366,127 @@ const getTimeline = async (id, currentUser = null) => {
     });
 };
 
+// ─── DUPLICATE LEAD CHECK ─────────────────────────────────────────────────────
+function normalizePhoneDigits(value) {
+    if (typeof value !== "string") return "";
+    const digits = value.replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length >= 10) return digits.slice(-10);
+    return digits;
+}
+
+const checkDuplicateStudent = async (query = {}, currentUser = null, options = {}) => {
+    const prismaClient = options.prismaClient || prisma;
+    if (!currentUser) {
+        throw AppError.unauthorized("Authentication required.", "UNAUTHORIZED");
+    }
+
+    const allowedRoles = ["SUPER_ADMIN", "BRANCH_ADMIN", "FRONT_DESK", "COUNSELOR"];
+    if (!allowedRoles.includes(currentUser.role)) {
+        throw AppError.forbidden("You are not authorized to check student duplicates.", "FORBIDDEN");
+    }
+
+    const rawPhone = typeof query.phone === "string" ? query.phone.trim() : "";
+    const rawEmail = typeof query.email === "string" ? query.email.trim().toLowerCase() : "";
+    const excludeId = typeof query.excludeId === "string" && query.excludeId.trim() ? query.excludeId.trim() : null;
+
+    const phoneKey = normalizePhoneDigits(rawPhone);
+    const validPhoneKey = phoneKey.length >= 6 ? phoneKey : "";
+    const validEmail =
+        rawEmail && rawEmail.includes("@") && !rawEmail.endsWith("@no-email.internal")
+            ? rawEmail
+            : "";
+
+    if (!validPhoneKey && !validEmail) {
+        return { hasDuplicate: false, matches: [] };
+    }
+
+    const orFilters = [];
+    if (validPhoneKey) {
+        orFilters.push({ phone: { contains: validPhoneKey, mode: "insensitive" } });
+        if (rawPhone && rawPhone !== validPhoneKey) {
+            orFilters.push({ phone: { contains: rawPhone, mode: "insensitive" } });
+        }
+    }
+    if (validEmail) {
+        orFilters.push({ email: { equals: validEmail, mode: "insensitive" } });
+    }
+
+    const andFilters = [{ OR: orFilters }];
+    if (excludeId) {
+        andFilters.push({ id: { not: excludeId } });
+    }
+
+    if (currentUser.role !== "SUPER_ADMIN") {
+        if (!isValidBranchId(currentUser.branchId)) {
+            throw AppError.forbidden("Your account lacks an assigned branch context.", "NO_BRANCH_CONTEXT");
+        }
+        const branchId = currentUser.branchId.trim();
+        andFilters.push({
+            OR: [
+                { assignedCounselor: { branchId } },
+                { assignedCounselorId: null, academicBackground: { path: ["branchId"], equals: branchId } },
+            ],
+        });
+    }
+
+    const candidates = await prismaClient.student.findMany({
+        where: { AND: andFilters },
+        select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            currentStage: true,
+            isActive: true,
+            academicBackground: true,
+            assignedCounselor: { select: { id: true, firstName: true, lastName: true, branchId: true } },
+        },
+        take: 10,
+        orderBy: { updatedAt: "desc" },
+    });
+
+    const matches = [];
+    for (const s of candidates || []) {
+        const sPhoneKey = normalizePhoneDigits(s.phone || "");
+        const sEmail = typeof s.email === "string" && !s.email.endsWith("@no-email.internal")
+            ? s.email.trim().toLowerCase()
+            : "";
+
+        const phoneMatched = Boolean(
+            validPhoneKey &&
+            sPhoneKey &&
+            (validPhoneKey.length >= 10 && sPhoneKey.length >= 10
+                ? sPhoneKey === validPhoneKey
+                : sPhoneKey.includes(validPhoneKey) || validPhoneKey.includes(sPhoneKey))
+        );
+        const emailMatched = Boolean(validEmail && sEmail && sEmail === validEmail);
+
+        if (!phoneMatched && !emailMatched) continue;
+
+        const bg = s.academicBackground && typeof s.academicBackground === "object" ? s.academicBackground : {};
+        matches.push({
+            id: s.id,
+            name: `${s.firstName || ""} ${s.lastName || ""}`.trim(),
+            phone: s.phone || null,
+            email: sEmail || null,
+            currentStage: s.currentStage,
+            leadStage: bg.leadStage || null,
+            isActive: Boolean(s.isActive),
+            assignedCounselorName: s.assignedCounselor
+                ? `${s.assignedCounselor.firstName || ""} ${s.assignedCounselor.lastName || ""}`.trim()
+                : null,
+            matchedBy: phoneMatched && emailMatched ? "both" : phoneMatched ? "phone" : "email",
+        });
+    }
+
+    return {
+        hasDuplicate: matches.length > 0,
+        matches,
+    };
+};
+
 module.exports = {
     createStudent,
     getStudentById,
@@ -2361,6 +2500,7 @@ module.exports = {
     assignLeadToCounselor,
     transferBranch,
     getTimeline,
+    checkDuplicateStudent,
     provisionPortalAndSendWelcome,
     assertStudentAuthorization,
     resolveStudentBranchId,

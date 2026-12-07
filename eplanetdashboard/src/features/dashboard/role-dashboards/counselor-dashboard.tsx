@@ -8,6 +8,7 @@ import { PriorityBadge, leadStageMeta, leadStageOrder } from '@/components/share
 import { Users, TrendingUp, CalendarClock, CalendarDays, UserCheck, RefreshCw, Award, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { RoleStatCards } from './shared'
+import { TodaysActionQueuePanel } from '../components/todays-action-queue-panel'
 import { useCounselorDashboard, ZERO_COUNSELOR } from '../hooks/use-dashboard-stats'
 import { useLiveLeads } from '@/hooks/use-leads-live'
 import { useAppointments } from '@/hooks/use-appointments'
@@ -162,6 +163,8 @@ export function CounselorDashboard() {
           </Button>
         </div>
       </Card>
+
+      <TodaysActionQueuePanel />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">

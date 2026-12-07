@@ -162,4 +162,13 @@ const resendCredentials = async (req, res, next) => {
     }
 };
 
-module.exports = { create, getOne, list, trash, update, changePipeline, remove, restore, timeline, resendCredentials, assign, transferBranch };
+const checkDuplicate = async (req, res, next) => {
+    try {
+        const result = await studentService.checkDuplicateStudent(req.query, req.user);
+        sendSuccess(res, { data: result });
+    } catch (err) {
+        next(err);
+    }
+};
+
+module.exports = { create, getOne, list, trash, update, changePipeline, remove, restore, timeline, resendCredentials, assign, transferBranch, checkDuplicate };

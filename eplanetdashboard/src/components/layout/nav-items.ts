@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, UserPlus, CalendarClock, CalendarDays, FileStack,
   PlaneTakeoff, FolderKanban, Landmark, Globe2, GraduationCap, BarChart3, Settings,
   Wallet, Link2, BookOpen, Bookmark, UserCog, CalendarCheck, DollarSign, ShieldAlert,
-  Award,
+  Award, Activity,
 } from 'lucide-react'
 import type { Role } from '@/types'
 import { hasPermission, type Permission } from '@/lib/rbac'
@@ -43,15 +43,16 @@ const all: Record<string, NavItem> = {
   users: { label: 'Users', to: '/users', icon: UserCog, permission: 'users.view' },
   fees: { label: 'Fees & Payments', to: '/fees', icon: DollarSign, permission: 'fees.view' },
   auditLogs: { label: 'Activity Log', to: '/audit-logs', icon: ShieldAlert, permission: 'dashboard.view' },
+  staffMonitoring: { label: 'Staff Monitoring', to: '/staff-monitoring', icon: Activity, permission: 'dashboard.view' },
 }
 
 const byRole: Record<Role, (keyof typeof all)[]> = {
   super_admin: [
-    'dashboard', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
   branch_admin: [
-    'dashboard', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'universities', 'countries', 'courses', 'classes', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
   front_desk: ['dashboard', 'reception', 'fees', 'leads', 'ieltsPteLeads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],

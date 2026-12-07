@@ -14,6 +14,7 @@ import { isMockMode } from '@/lib/api-client'
 import { useReportSummary, useTeacherReports } from '@/hooks/use-reports'
 import { ReportFiltersBar, defaultReportFilters } from './report-filters'
 import { getReportStats, type ReportFilters } from './report-selectors'
+import { printManagementReport, printTeacherReport } from './report-print'
 import {
   ApplicationsByMonthChart, LeadsByMonthChart, ConversionTrendChart,
   CountryDistributionChart, SourceDistributionChart, CumulativeStudentsChart,
@@ -22,6 +23,7 @@ import {
 /* ── Teacher Reports View ────────────────────────────────────────────── */
 
 function TeacherReportsView() {
+  const currentUser = useAuthStore((s) => s.currentUser)
   const { data: teacherApiData, isLoading, isError, refetch } = useTeacherReports()
 
   if (!isMockMode() && isLoading) {
@@ -62,12 +64,23 @@ function TeacherReportsView() {
         title="Reports"
         description="Attendance trends and test results for your classes."
         actions={
-          !isMockMode() ? (
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
-              <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            {teacherApiData && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => printTeacherReport(teacherApiData, currentUser.name)}
+              >
+                <FileText className="mr-1.5 size-3.5" /> PDF
+              </Button>
+            )}
+            {!isMockMode() && (
+              <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
+                <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -273,7 +286,20 @@ function StaffReportsView() {
   const stats = isLive && apiData.summary ? apiData.summary : (isMockMode() ? mockStats : defaultEmptySummary)
 
   const handleExportPdf = () => {
-    toast.success('Export started — your PDF report will download shortly')
+    const activeFilters = [
+      filters.dateFrom ? `From: ${filters.dateFrom}` : null,
+      filters.dateTo ? `To: ${filters.dateTo}` : null,
+      filters.country !== 'all' ? `Country Filtered` : null,
+      filters.counselor !== 'all' ? `Counselor Filtered` : null,
+      filters.university !== 'all' ? `University Filtered` : null,
+    ].filter((x): x is string => Boolean(x))
+
+    printManagementReport({
+      generatedBy: currentUser.name,
+      stats,
+      apiData,
+      filterSummary: activeFilters.length > 0 ? activeFilters : ['Scope: All Time'],
+    })
   }
 
   const handleExportCsv = () => {

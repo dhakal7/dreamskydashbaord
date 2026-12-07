@@ -32,6 +32,7 @@ const ReportsPage = lazy(() => import('@/features/reports/reports-page'))
 const SettingsPage = lazy(() => import('@/features/settings/settings-page'))
 const UsersPage = lazy(() => import('@/features/users/users-page'))
 const AuditLogPage = lazy(() => import('@/features/audit/audit-log-page'))
+const StaffMonitoringPage = lazy(() => import('@/features/monitoring/staff-monitoring-page'))
 const ReceptionPage = lazy(() => import('@/features/reception/reception-page'))
 const FeesPage = lazy(() => import('@/features/reception/fees-page'))
 const ReferralsPage = lazy(() => import('@/features/referrals/referrals-page'))
@@ -98,6 +99,7 @@ export const router = createBrowserRouter([
       { path: 'events', element: protectedPage(<EventsPage />, 'events.view') },
       { path: 'reports', element: protectedPage(<ReportsPage />, 'reports.view') },
       { path: 'users', element: protectedPage(<UsersPage />, 'users.view') },
+      { path: 'staff-monitoring', element: <RoleGuard roles={['super_admin', 'branch_admin']}><StaffMonitoringPage /></RoleGuard> },
       { path: 'audit-logs', element: <RoleGuard roles={['super_admin', 'branch_admin']}><AuditLogPage /></RoleGuard> },
       { path: 'settings', element: protectedPage(<SettingsPage />, 'settings.manage') },
     ],

@@ -29,6 +29,12 @@ router.get(
 );
 
 router.get(
+    "/check-duplicate",
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+    studentController.checkDuplicate
+);
+
+router.get(
     "/:id",
     requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
     studentController.getOne

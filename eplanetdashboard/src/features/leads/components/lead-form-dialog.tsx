@@ -20,6 +20,7 @@ import { useReferralAgents } from '@/hooks/use-referral-agents'
 import { useCounselors } from '@/hooks/use-counselors'
 import type { Lead, LeadCategory, LeadSource, StudyLevel, Priority } from '@/types'
 import { resolveLeadCategory } from '@/lib/lead-category'
+import { DuplicateLeadWarning } from './duplicate-lead-warning'
 
 // ── Zod Schema ───────────────────────────────────────────────────────────────
 
@@ -172,6 +173,8 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
   }, [open, leadToEdit, reset])
 
   const selectedSource = watch('source')
+  const watchedPhone = watch('phone')
+  const watchedEmail = watch('email')
   const rawWatchedCountries = watch('interestedCountries')
   const selectedCountries = useMemo(() => {
     if (Array.isArray(rawWatchedCountries)) return rawWatchedCountries
@@ -469,6 +472,13 @@ export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialo
                 />
               </div>
             </div>
+
+            <DuplicateLeadWarning
+              phone={watchedPhone}
+              email={watchedEmail}
+              excludeId={leadToEdit?.id}
+              onNavigateExisting={() => onOpenChange(false)}
+            />
 
             {showAgentField && (
               <div className="space-y-1.5">

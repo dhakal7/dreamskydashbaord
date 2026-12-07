@@ -376,6 +376,24 @@ class PaymentService {
         });
       }
 
+      const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+      if (actorId && tx.auditLog && typeof tx.auditLog.create === 'function') {
+        try {
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              entity: 'Payment',
+              entityId: payment.id,
+              field: 'payment_created',
+              oldValue: feeCategory || 'Class Fee',
+              newValue: String(numericPaid > 0 ? numericPaid : numericTotal),
+            },
+          });
+        } catch (_) {
+          // Best-effort audit attribution
+        }
+      }
+
       return payment;
     });
 
@@ -483,6 +501,24 @@ class PaymentService {
           notes: notes || 'Additional fee payment',
         },
       });
+
+      const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+      if (actorId && tx.auditLog && typeof tx.auditLog.create === 'function') {
+        try {
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              entity: 'Payment',
+              entityId: paymentId,
+              field: 'transaction_recorded',
+              oldValue: mappedMethod,
+              newValue: String(numericAmount),
+            },
+          });
+        } catch (_) {
+          // Best-effort audit attribution
+        }
+      }
 
       const allTx = await tx.transaction.findMany({ where: { paymentId } });
       const newTotalPaid = allTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);

@@ -139,6 +139,23 @@ export interface CreateStudentBody {
 
 export interface UpdateStudentBody extends Partial<CreateStudentBody> {}
 
+export interface DuplicateStudentMatch {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  currentStage: string
+  leadStage: string | null
+  isActive: boolean
+  assignedCounselorName: string | null
+  matchedBy: 'phone' | 'email' | 'both'
+}
+
+export interface DuplicateCheckResponse {
+  hasDuplicate: boolean
+  matches: DuplicateStudentMatch[]
+}
+
 export interface ChangePipelineBody {
   stage: string
   leadStage?: string
@@ -247,5 +264,10 @@ export const studentApi = {
   /** POST /students/:id/resend-credentials */
   resendCredentials(id: string): Promise<{ success: boolean; message: string }> {
     return api.post(`/students/${id}/resend-credentials`, {})
+  },
+
+  /** GET /students/check-duplicate?phone=&email=&excludeId= */
+  checkDuplicate(params: { phone?: string; email?: string; excludeId?: string }): Promise<DuplicateCheckResponse> {
+    return api.get('/students/check-duplicate', { params })
   },
 }

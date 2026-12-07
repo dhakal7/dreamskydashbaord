@@ -40,7 +40,10 @@ export interface OverdueTask {
   id: string
   type: string
   studentId: string
+  classId?: string | null
   studentName: string
+  isLead?: boolean
+  branchId?: string | null
   responsibleEmployee: string
   responsibleEmployeeId: string | null
   scheduledAt: string
@@ -61,8 +64,135 @@ export interface AdminMonitoringData {
     upcomingAppointments: number
     overdueFollowUps: number
   }
+  missedAttendanceCount?: number
   overdueTasks: OverdueTask[]
   totalOverdueTasks: number
+}
+
+export interface StaffDailyActionItem {
+  type: string
+  description: string
+  timestamp: string
+  studentId?: string
+  classId?: string
+}
+
+export interface StaffDailyWorkMember {
+  id: string
+  name: string
+  email: string
+  role: string
+  branchId: string | null
+  branchName: string | null
+  lastLoginAt: string | null
+  metrics: {
+    leadsCreated: number
+    followUpsLogged: number
+    stageUpdates: number
+    appointmentsCompleted: number
+    appointmentsScheduled: number
+    documentsProcessed: number
+    paymentsRecorded: number
+    feesCollectedAmount: number
+    attendanceRecordsMarked: number
+    classesMarkedToday: number
+    activeClassesCount: number
+    classContentCreated: number
+    totalActions: number
+  }
+  overdueCount: number
+  teamOverdueCount: number
+  status: 'ACTIVE' | 'NEEDS_ATTENTION' | 'NO_ACTIVITY'
+  lastActivityAt: string | null
+  recentActions: StaffDailyActionItem[]
+}
+
+export interface StaffDailyWorkResponse {
+  date: string
+  summary: {
+    totalStaff: number
+    activeToday: number
+    noActivityToday: number
+    needsAttention: number
+    totalActionsToday: number
+    totalFollowUpsToday: number
+    totalLeadsCreatedToday: number
+    totalFeesCollectedToday: number
+    totalOverdueTasks: number
+  }
+  staff: StaffDailyWorkMember[]
+}
+
+export interface StaffPerformanceMember {
+  id: string
+  name: string
+  email: string
+  role: string
+  branchId: string | null
+  branchName: string | null
+  leadsHandled: number
+  leadsCreated: number
+  convertedStudents: number
+  conversionRate: number
+  applicationsSubmitted: number
+  visaApproved: number
+  followUpsLogged: number
+  appointmentsCompleted: number
+  appointmentsMissed: number
+  documentsProcessed: number
+  paymentsRecorded: number
+  feesCollectedAmount: number
+  classesTaught: number
+  enrolledStudentsCount: number
+  attendanceSessionsMarked: number
+  avgClassAttendancePct: number
+  materialsPosted: number
+  overdueCount: number
+  score: number
+  tier: 'EXCELLENT' | 'GOOD' | 'NEEDS_ATTENTION' | 'AT_RISK'
+}
+
+export interface StaffPerformanceResponse {
+  range: '7d' | '30d' | '90d' | 'all'
+  fromDate: string
+  toDate: string
+  summary: {
+    totalStaff: number
+    avgScore: number
+    totalFollowUps: number
+    totalLeadsHandled: number
+    totalConverted: number
+    overallConversionRate: number
+    totalFeesCollected: number
+    totalOverdueTasks: number
+  }
+  staff: StaffPerformanceMember[]
+}
+
+export interface ActionQueueItem {
+  id: string
+  itemType: 'OVERDUE_FOLLOW_UP' | 'MISSED_APPOINTMENT' | 'TODAY_APPOINTMENT' | 'TODAY_FOLLOW_UP' | 'UNCONTACTED_LEAD'
+  studentId: string
+  appointmentId?: string
+  studentName: string
+  phone: string | null
+  email: string | null
+  currentStage: string
+  dueAt: string
+  reason: string
+  urgency: 'high' | 'medium' | 'normal'
+}
+
+export interface ActionQueueResponse {
+  date: string
+  counts: {
+    total: number
+    overdueFollowUps: number
+    todaysFollowUps: number
+    todaysAppointments: number
+    uncontactedLeads: number
+  }
+  items: ActionQueueItem[]
 }
 
 export const dashboardApi = {
@@ -79,7 +209,46 @@ export const dashboardApi = {
   },
 
   /** GET /dashboard/admin-monitoring — comprehensive lead metrics & overdue tasks */
-  getAdminMonitoring(): Promise<AdminMonitoringData> {
-    return api.get('/dashboard/admin-monitoring')
+  getAdminMonitoring(branchId?: string): Promise<AdminMonitoringData> {
+    return api.get('/dashboard/admin-monitoring', {
+      params: branchId ? { branchId } : undefined,
+    })
+  },
+
+  /** GET /dashboard/staff-daily-work — daily work tracker across all active staff */
+  getStaffDailyWork(params?: { date?: string; role?: string; branchId?: string }): Promise<StaffDailyWorkResponse> {
+    return api.get('/dashboard/staff-daily-work', { params })
+  },
+
+  /** GET /dashboard/staff-performance — whole performance tracker across staff roles */
+  getStaffPerformance(params?: {
+    range?: '7d' | '30d' | '90d' | 'all'
+    role?: string
+    branchId?: string
+  }): Promise<StaffPerformanceResponse> {
+    return api.get('/dashboard/staff-performance', { params })
+  },
+
+  /** POST /dashboard/staff-monitoring/scan-alerts — trigger overdue alert notifications */
+  scanOverdueAlerts(): Promise<{ alertsCreated: number; totalOverdueTasks: number; emailsSent: number; scannedAt: string }> {
+    return api.post('/dashboard/staff-monitoring/scan-alerts')
+  },
+
+  /** GET /dashboard/action-queue — today's priority queue for Counselor & Front Desk */
+  getActionQueue(): Promise<ActionQueueResponse> {
+    return api.get('/dashboard/action-queue')
+  },
+
+  /** POST /dashboard/staff-monitoring/nudge — send urgent reminder to staff */
+  nudgeStaff(body: {
+    staffUserId?: string | null
+    branchId?: string | null
+    studentId?: string | null
+    classId?: string | null
+    studentName?: string
+    taskType?: string
+    message?: string
+  }): Promise<{ notifiedCount: number; recipients: Array<{ id: string; name: string; role: string }> }> {
+    return api.post('/dashboard/staff-monitoring/nudge', body)
   },
 }

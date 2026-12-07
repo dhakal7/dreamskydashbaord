@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card'
 import { CalendarClock, Plus, UserPlus, Wallet, CalendarCheck, RefreshCw, AlertCircle, Award, ArrowRight } from 'lucide-react'
 import { RoleStatCards } from './shared'
 import { TodaysAppointmentsPanel, UpcomingFollowUpsPanel } from '../components/panels'
+import { TodaysActionQueuePanel } from '../components/todays-action-queue-panel'
 import { useFrontDeskStats, ZERO_FRONT_DESK } from '../hooks/use-dashboard-stats'
 import { AppointmentDialog } from '@/features/appointments/components/appointment-dialog'
 import { LeadFormDialog } from '@/features/leads/components/lead-form-dialog'
@@ -107,6 +108,8 @@ export function FrontDeskDashboard() {
           </Button>
         </div>
       </Card>
+
+      <TodaysActionQueuePanel />
 
       {/* Class Section & Student Admissions for Front Desk Officer */}
       <ClassEnrollmentPanel />

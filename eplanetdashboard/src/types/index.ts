@@ -457,6 +457,8 @@ export interface AppNotification {
   timestamp: string
   read: boolean
   type: 'follow_up' | 'application' | 'visa' | 'document' | 'system' | 'fee_due'
+  category?: string
+  linkTo?: string
   targetScope?: 'all_students' | 'staff_only' | 'individual'
   recipientIds?: string[]
   recipientCount?: number

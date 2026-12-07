@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react'
 import {
   Wallet, Mail, CheckCircle2, Clock, Search, DollarSign, RefreshCw, Plus, Trash2,
-  FileText, Lock, History, AlertTriangle, Receipt
+  FileText, Lock, History, AlertTriangle, Receipt, Printer
 } from 'lucide-react'
 import { toast } from 'sonner'
 import dayjs from 'dayjs'
+import { printFeeReceipt } from './fee-receipt-print'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -846,6 +847,38 @@ export function FeeManagementPanel() {
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              {/* Print Receipt button */}
+                              {fee.paidAmount > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-[11px] gap-1 px-2 text-foreground hover:bg-muted"
+                                  onClick={() => {
+                                    const latestTx = fee.transactions && fee.transactions.length > 0 ? fee.transactions[0] : undefined
+                                    printFeeReceipt({
+                                      receiptNumber: latestTx?.receiptNumber || fee.id.slice(-8).toUpperCase(),
+                                      studentName: fee.studentName,
+                                      studentEmail: fee.studentEmail,
+                                      studentPhone: fee.studentPhone,
+                                      feeCategory: fee.feeCategory,
+                                      currency: fee.currency,
+                                      amountPaidNow: fee.paidAmount,
+                                      totalFee: fee.totalAmount,
+                                      totalPaidToDate: fee.paidAmount,
+                                      dueAmount: fee.dueAmount,
+                                      paymentMethod: latestTx?.method || 'CASH',
+                                      paidAt: latestTx?.paidAt || fee.lastPaymentDate,
+                                      notes: latestTx?.notes || fee.notes,
+                                      status: fee.status,
+                                      issuedBy: currentUser.name,
+                                    })
+                                  }}
+                                >
+                                  <Printer className="size-3" />
+                                  Receipt
+                                </Button>
+                              )}
+
                               {/* Transaction history button */}
                               {txCount > 0 && (
                                 <Button
@@ -1041,15 +1074,44 @@ export function FeeManagementPanel() {
                             {tx.notes || '—'}
                           </td>
                           <td className="p-3 text-right">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/10"
-                              onClick={() => setHistoryRecord(tx.parentRecord)}
-                            >
-                              <History className="size-3" />
-                              Inspect
-                            </Button>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-[11px] gap-1 px-2 text-foreground hover:bg-muted"
+                                onClick={() =>
+                                  printFeeReceipt({
+                                    receiptNumber: tx.receiptNumber || tx.id.slice(-8).toUpperCase(),
+                                    studentName: tx.studentName,
+                                    studentEmail: tx.studentEmail,
+                                    studentPhone: tx.studentPhone,
+                                    feeCategory: tx.feeCategory,
+                                    currency: tx.currency,
+                                    amountPaidNow: tx.amount,
+                                    totalFee: tx.parentRecord.totalAmount,
+                                    totalPaidToDate: tx.parentRecord.paidAmount,
+                                    dueAmount: tx.parentRecord.dueAmount,
+                                    paymentMethod: tx.method,
+                                    paidAt: tx.paidAt,
+                                    notes: tx.notes,
+                                    status: tx.parentRecord.status,
+                                    issuedBy: currentUser.name,
+                                  })
+                                }
+                              >
+                                <Printer className="size-3" />
+                                Receipt
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/10"
+                                onClick={() => setHistoryRecord(tx.parentRecord)}
+                              >
+                                <History className="size-3" />
+                                Inspect
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1527,12 +1589,13 @@ export function FeeManagementPanel() {
                       <th className="p-2.5 font-semibold">Amount</th>
                       <th className="p-2.5 font-semibold">Method</th>
                       <th className="p-2.5 font-semibold">Receipt / Notes</th>
+                      <th className="p-2.5 font-semibold text-right">Print</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {(!historyRecord.transactions || historyRecord.transactions.length === 0) ? (
                       <tr>
-                        <td colSpan={4} className="text-center py-6 text-muted-foreground">
+                        <td colSpan={5} className="text-center py-6 text-muted-foreground">
                           No transactions recorded.
                         </td>
                       </tr>
@@ -1557,6 +1620,35 @@ export function FeeManagementPanel() {
                               </span>
                             ) : null}
                             <span>{tx.notes || '—'}</span>
+                          </td>
+                          <td className="p-2.5 text-right">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-[11px] gap-1 px-2"
+                              onClick={() =>
+                                printFeeReceipt({
+                                  receiptNumber: tx.receiptNumber || tx.id.slice(-8).toUpperCase(),
+                                  studentName: historyRecord.studentName,
+                                  studentEmail: historyRecord.studentEmail,
+                                  studentPhone: historyRecord.studentPhone,
+                                  feeCategory: historyRecord.feeCategory,
+                                  currency: historyRecord.currency,
+                                  amountPaidNow: tx.amount,
+                                  totalFee: historyRecord.totalAmount,
+                                  totalPaidToDate: historyRecord.paidAmount,
+                                  dueAmount: historyRecord.dueAmount,
+                                  paymentMethod: tx.method,
+                                  paidAt: tx.paidAt,
+                                  notes: tx.notes,
+                                  status: historyRecord.status,
+                                  issuedBy: currentUser.name,
+                                })
+                              }
+                            >
+                              <Printer className="size-3" />
+                              Receipt
+                            </Button>
                           </td>
                         </tr>
                       ))

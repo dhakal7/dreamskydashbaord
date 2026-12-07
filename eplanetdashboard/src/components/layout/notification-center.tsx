@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
-import { Bell, CalendarClock, FileStack, PlaneTakeoff, Settings2, Wallet } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { AlertTriangle, Bell, CalendarClock, FileStack, PlaneTakeoff, Settings2, Wallet } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { useNotificationsStore } from '@/store/notifications-store'
+import { useAuthStore } from '@/store/auth-store'
 import { useNotifications, useMarkNotificationAsRead, useMarkAllNotificationsAsRead } from '@/hooks/use-notifications'
 import { isMockMode } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
@@ -24,6 +26,8 @@ const iconByType = {
 }
 
 export function NotificationCenter() {
+  const navigate = useNavigate()
+  const currentUser = useAuthStore((s) => s.currentUser)
   const storeNotifications = useNotificationsStore((s) => s.notifications)
   const markAsRead = useNotificationsStore((s) => s.markAsRead)
   const markAllAsRead = useNotificationsStore((s) => s.markAllAsRead)
@@ -32,7 +36,7 @@ export function NotificationCenter() {
     isLoading: isNotifyLoading,
     isError: isNotifyError,
     refetch: refetchNotifications,
-  } = useNotifications()
+  } = useNotifications(currentUser?.id ? { recipientUserId: currentUser.id } : {})
   const markAsReadMutation = useMarkNotificationAsRead()
   const markAllAsReadMutation = useMarkAllNotificationsAsRead()
   const isMock = isMockMode()
@@ -49,13 +53,27 @@ export function NotificationCenter() {
 
     if (Array.isArray(list)) {
       const mapped: AppNotification[] = list.map((n: any) => {
+        const meta = n.metadata || n.payload || {}
+        const isStaffAlert = meta?.category === 'STAFF_OVERDUE_ALERT'
+        const isAdminNudge = meta?.category === 'ADMIN_NUDGE'
         const isFollowUp =
-          n.metadata?.action ||
-          n.payload?.action ||
+          meta?.action ||
+          isStaffAlert ||
+          isAdminNudge ||
           String(n.title || n.subject || '').toLowerCase().includes('follow-up')
+        const nudgeLink =
+          isAdminNudge
+            ? meta?.studentId
+              ? `/students/${meta.studentId}`
+              : meta?.classId
+                ? `/classes/${meta.classId}`
+                : undefined
+            : undefined
         return {
           id: n.id,
           type: (isFollowUp ? 'follow_up' : 'system') as AppNotification['type'],
+          category: isStaffAlert ? 'STAFF_OVERDUE_ALERT' : isAdminNudge ? 'ADMIN_NUDGE' : undefined,
+          linkTo: isStaffAlert ? '/staff-monitoring?tab=alerts' : nudgeLink,
           title: n.title || n.subject || 'Notification',
           description: n.body,
           timestamp: n.createdAt,
@@ -110,7 +128,7 @@ export function NotificationCenter() {
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-0">
+      <DropdownMenuContent align="end" className="w-80 sm:w-96 p-0">
         <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
           <div className="flex items-center gap-1.5">
             <p className="text-sm font-semibold">Notifications</p>
@@ -151,25 +169,36 @@ export function NotificationCenter() {
             </div>
           ) : (
             visibleNotifications.map((n) => {
-              const Icon = iconByType[n.type] || Settings2
+              const isStaffAlert = n.category === 'STAFF_OVERDUE_ALERT' || n.category === 'ADMIN_NUDGE'
+              const Icon = isStaffAlert ? AlertTriangle : (iconByType[n.type] || Settings2)
               return (
                 <button
                   key={n.id}
-                  onClick={() => handleMarkAsRead(n.id)}
+                  onClick={() => {
+                    handleMarkAsRead(n.id)
+                    if (n.linkTo) navigate(n.linkTo)
+                  }}
                   className={cn(
                     'flex w-full items-start gap-3 border-b border-border/60 px-3.5 py-3 text-left transition-colors last:border-0 hover:bg-accent cursor-pointer',
-                    !n.read && 'bg-brand-50/60 dark:bg-brand-500/5'
+                    !n.read && (isStaffAlert ? 'bg-rose-50/70 dark:bg-rose-950/20' : 'bg-brand-50/60 dark:bg-brand-500/5')
                   )}
                 >
-                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary">
-                    <Icon className="size-3.5 text-muted-foreground" />
+                  <span
+                    className={cn(
+                      'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
+                      isStaffAlert
+                        ? 'bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400'
+                        : 'bg-secondary text-muted-foreground'
+                    )}
+                  >
+                    <Icon className="size-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-[13px] font-medium">{n.title}</span>
                       {!n.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{n.description}</span>
+                    <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">{n.description}</span>
                     <span className="mt-1 block text-[11px] text-muted-foreground/70">{dayjs(n.timestamp).fromNow()}</span>
                   </span>
                 </button>
