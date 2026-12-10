@@ -53,6 +53,9 @@ describe('Phase 4.10.8 Front Desk Fee Management Panel', () => {
     expect(panelSource).toContain('IELTS Test Booking')
     expect(panelSource).toContain('PTE Test Booking')
     expect(panelSource).toContain('Missing Fee Records')
+    expect(panelSource).toContain('expandedStudents')
+    expect(panelSource).toContain('grid-rows-[1fr]')
+    expect(panelSource).toContain('grid-rows-[0fr]')
   })
 
   it('groups multiple fees for the same student (e.g. Class Fee + IELTS Test Booking) into one card sorted by newest activity', () => {

@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import {
   Wallet, Mail, CheckCircle2, Clock, Search, DollarSign, RefreshCw, Plus, Trash2,
-  FileText, Lock, History, AlertTriangle, Receipt, Printer, ChevronDown, ChevronRight, UserPlus
+  FileText, Lock, History, AlertTriangle, Receipt, Printer, ChevronDown, UserPlus
 } from 'lucide-react'
 import { toast } from 'sonner'
 import dayjs from 'dayjs'
@@ -143,11 +143,18 @@ export function FeeManagementPanel() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | FeePaymentStatus>('ALL')
   const [missingSearchQuery, setMissingSearchQuery] = useState('')
-  const [collapsedStudents, setCollapsedStudents] = useState<Record<string, boolean>>({})
+  const [expandedStudents, setExpandedStudents] = useState<Record<string, boolean>>({})
   const [txSearchQuery, setTxSearchQuery] = useState('')
   const [txMethodFilter, setTxMethodFilter] = useState<string>('ALL')
   const [studentSearch, setStudentSearch] = useState('')
   const debouncedStudentSearch = useDebouncedValue(studentSearch.trim(), 300)
+
+  function toggleStudentExpanded(studentId: string) {
+    setExpandedStudents((prev) => ({
+      ...prev,
+      [studentId]: !prev[studentId],
+    }))
+  }
 
   // ── 3. Flattened Transactions Across All Fee Records ────────────────────────
   const allTransactions = useMemo<DisplayTransactionRecord[]>(() => {
@@ -846,7 +853,7 @@ export function FeeManagementPanel() {
               </div>
             </div>
 
-            {/* Unified Student Fee Cards */}
+            {/* Unified Student Fee Cards (Uniform 5-Column Accordion) */}
             {isPaymentsLoading && !isMock ? (
               <div className="rounded-xl border border-border/70 bg-background py-10 text-center text-xs text-muted-foreground">
                 <div className="flex flex-col items-center justify-center gap-2">
@@ -859,35 +866,49 @@ export function FeeManagementPanel() {
                 No fee records found matching your query.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
+                {/* Aligned Column Header Bar */}
+                <div className="hidden lg:grid lg:grid-cols-[minmax(240px,1.5fr)_165px_240px_110px_170px] items-center gap-3 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted/40 rounded-lg border border-border/60">
+                  <span>Student</span>
+                  <span>Fee Type</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <span>Total</span>
+                    <span>Paid</span>
+                    <span>Due</span>
+                  </div>
+                  <span>Status</span>
+                  <span className="text-right">Actions</span>
+                </div>
+
                 {groupedFeeCards.map((group) => {
                   const isMultiFee = group.records.length > 1
-                  const isExpanded = !collapsedStudents[group.studentId]
+                  const isExpanded = Boolean(expandedStudents[group.studentId])
+                  const primaryFee = group.records[0]
 
                   const renderStatusBadge = (status: FeePaymentStatus) => {
                     if (status === 'FULL_PAID') {
                       return (
-                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 border-emerald-300 dark:border-emerald-800">
+                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 border-emerald-300 dark:border-emerald-800 whitespace-nowrap">
                           Fully Paid
                         </Badge>
                       )
                     }
                     if (status === 'DUE') {
                       return (
-                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border-amber-300 dark:border-amber-800">
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border-amber-300 dark:border-amber-800 whitespace-nowrap">
                           Fee Due
                         </Badge>
                       )
                     }
                     if (status === 'UNPAID') {
                       return (
-                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border-rose-300 dark:border-rose-800">
+                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border-rose-300 dark:border-rose-800 whitespace-nowrap">
                           Unpaid
                         </Badge>
                       )
                     }
                     return (
-                      <Badge variant="secondary" className="text-muted-foreground">
+                      <Badge variant="secondary" className="text-muted-foreground whitespace-nowrap">
                         Cancelled
                       </Badge>
                     )
@@ -990,101 +1011,10 @@ export function FeeManagementPanel() {
                             Delete
                           </Button>
                         )}
-                      </div>
-                    )
-                  }
 
-                  if (!isMultiFee) {
-                    const fee = group.records[0]
-                    const isPaid = fee.status === 'FULL_PAID'
-                    const isDue = fee.status === 'DUE'
-                    const isUnpaid = fee.status === 'UNPAID'
-                    const isCancelled = fee.status === 'CANCELLED'
-
-                    return (
-                      <div
-                        key={group.studentId}
-                        className="rounded-xl border border-border/70 bg-background p-3.5 hover:bg-muted/20 transition-colors"
-                      >
-                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <PersonAvatar name={fee.studentName} className="size-9 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-xs font-semibold text-foreground">{fee.studentName}</p>
-                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-medium">
-                                  {fee.feeCategory}
-                                </Badge>
-                                {isPaid && renderStatusBadge('FULL_PAID')}
-                                {isDue && renderStatusBadge('DUE')}
-                                {isUnpaid && renderStatusBadge('UNPAID')}
-                                {isCancelled && (
-                                  <Badge variant="secondary" className="text-muted-foreground">
-                                    Cancelled
-                                  </Badge>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
-                                {fee.studentPhone && fee.studentPhone !== 'N/A' && <span>{fee.studentPhone}</span>}
-                                {fee.studentEmail && fee.studentEmail !== 'N/A' && <span>{fee.studentEmail}</span>}
-                                <span>Date: {fee.lastPaymentDate || fee.dueDate || 'N/A'}</span>
-                              </div>
-                              {fee.notes && (
-                                <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-md">
-                                  Note: {fee.notes}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between lg:justify-end">
-                            <div className="grid grid-cols-3 gap-4 text-xs border border-border/60 rounded-lg px-3 py-1.5 bg-muted/20">
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Total</p>
-                                <p className="font-semibold text-foreground whitespace-nowrap">
-                                  {fee.currency} {fee.totalAmount.toLocaleString()}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Paid</p>
-                                <p className="font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                                  {fee.currency} {fee.paidAmount.toLocaleString()}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Due</p>
-                                <p className="font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                                  {fee.currency} {fee.dueAmount.toLocaleString()}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              {canCreateFee && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/10"
-                                  onClick={() =>
-                                    handleOpenCreateForStudent(
-                                      {
-                                        id: fee.studentId,
-                                        name: fee.studentName,
-                                        email: fee.studentEmail,
-                                        phone: fee.studentPhone,
-                                      },
-                                      fee.feeCategory === 'Class Fee' ? 'IELTS Test Booking' : 'Class Fee'
-                                    )
-                                  }
-                                >
-                                  <Plus className="size-3" />
-                                  Add Fee
-                                </Button>
-                              )}
-                              {renderFeeActions(fee)}
-                            </div>
-                          </div>
-                        </div>
+                        {isCancelled && (
+                          <span className="sr-only">Cancelled fee row</span>
+                        )}
                       </div>
                     )
                   }
@@ -1092,135 +1022,287 @@ export function FeeManagementPanel() {
                   return (
                     <div
                       key={group.studentId}
-                      className="rounded-xl border border-primary/25 bg-background shadow-sm overflow-hidden"
+                      className={`rounded-xl border transition-all duration-200 overflow-hidden bg-background ${
+                        isExpanded
+                          ? 'border-primary/40 shadow-sm'
+                          : 'border-border/70 hover:border-border'
+                      }`}
                     >
-                      {/* Unified Student Card Header */}
-                      <div className="bg-muted/30 p-3.5 border-b border-border/60">
-                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <PersonAvatar name={group.studentName} className="size-9 shrink-0 mt-0.5" />
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="text-xs font-bold text-foreground">{group.studentName}</p>
-                                <Badge className="bg-primary/10 text-primary border-primary/20 text-[10px] py-0 px-1.5">
-                                  {group.records.length} Fees Combined
+                      {/* Uniform 5-Column Card Header Row (Click anywhere to expand/collapse) */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleStudentExpanded(group.studentId)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            toggleStudentExpanded(group.studentId)
+                          }
+                        }}
+                        className={`grid grid-cols-1 lg:grid-cols-[minmax(240px,1.5fr)_165px_240px_110px_170px] items-center gap-3 px-4 py-3 cursor-pointer transition-colors ${
+                          isExpanded ? 'bg-muted/35' : 'hover:bg-muted/25'
+                        }`}
+                      >
+                        {/* Col 1: Student */}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <PersonAvatar name={group.studentName} className="size-8 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <p className="text-xs font-semibold text-foreground truncate">
+                                {group.studentName}
+                              </p>
+                              {isMultiFee && (
+                                <Badge className="bg-primary/10 text-primary border-primary/25 text-[10px] py-0 px-1.5 shrink-0">
+                                  {group.records.length} Fees
                                 </Badge>
-                                {renderStatusBadge(group.overallStatus)}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                {group.feeCategories.map((cat) => (
-                                  <Badge key={cat} variant="outline" className="text-[10px] py-0 px-1.5 bg-background">
-                                    {cat}
-                                  </Badge>
-                                ))}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
-                                {group.studentPhone && group.studentPhone !== 'N/A' && <span>{group.studentPhone}</span>}
-                                {group.studentEmail && group.studentEmail !== 'N/A' && <span>{group.studentEmail}</span>}
-                              </div>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-muted-foreground mt-0.5 truncate">
+                              {group.studentPhone && group.studentPhone !== 'N/A' && (
+                                <span>{group.studentPhone}</span>
+                              )}
+                              {group.studentEmail && group.studentEmail !== 'N/A' && (
+                                <span className="truncate">{group.studentEmail}</span>
+                              )}
                             </div>
                           </div>
+                        </div>
 
-                          <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
-                            <div className="grid grid-cols-3 gap-4 text-xs border border-border/70 rounded-lg px-3 py-1.5 bg-background">
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Combined Total</p>
-                                <p className="font-bold text-foreground whitespace-nowrap">
-                                  {group.currency} {group.totalAmount.toLocaleString()}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Combined Paid</p>
-                                <p className="font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                                  {group.currency} {group.paidAmount.toLocaleString()}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] text-muted-foreground">Combined Due</p>
-                                <p className="font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                                  {group.currency} {group.dueAmount.toLocaleString()}
-                                </p>
-                              </div>
+                        {/* Col 2: Fee Type */}
+                        <div className="min-w-0">
+                          {isMultiFee ? (
+                            <div className="space-y-0.5">
+                              <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-background font-medium">
+                                {group.feeCategories.length} Fee Types
+                              </Badge>
+                              <p className="text-[10px] text-muted-foreground">
+                                {isExpanded ? 'Click to collapse' : 'Click card to view'}
+                              </p>
                             </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-medium truncate max-w-full">
+                                {primaryFee.feeCategory}
+                              </Badge>
+                              <p className="text-[10px] text-muted-foreground">
+                                {primaryFee.lastPaymentDate || primaryFee.dueDate || 'N/A'}
+                              </p>
+                            </div>
+                          )}
+                        </div>
 
-                            {canCreateFee && (
+                        {/* Col 3: Total / Paid / Due (Strict Tabular Columns) */}
+                        <div className="grid grid-cols-3 gap-2 w-full lg:w-[240px] text-xs tabular-nums">
+                          <div>
+                            <p className="text-[10px] text-muted-foreground lg:hidden">Total</p>
+                            <p className="font-semibold text-foreground whitespace-nowrap">
+                              {group.currency} {group.totalAmount.toLocaleString()}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-muted-foreground lg:hidden">Paid</p>
+                            <p className="font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                              {group.currency} {group.paidAmount.toLocaleString()}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-muted-foreground lg:hidden">Due</p>
+                            <p className="font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                              {group.currency} {group.dueAmount.toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Col 4: Status */}
+                        <div className="flex items-center">
+                          {renderStatusBadge(group.overallStatus)}
+                        </div>
+
+                        {/* Col 5: Compact Row Controls */}
+                        <div
+                          className="flex items-center justify-end gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {!isMultiFee && primaryFee.paidAmount > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[11px] gap-1 px-2 text-foreground hover:bg-muted"
+                              onClick={() => {
+                                const latestTx =
+                                  primaryFee.transactions && primaryFee.transactions.length > 0
+                                    ? primaryFee.transactions[0]
+                                    : undefined
+                                printFeeReceipt({
+                                  receiptNumber:
+                                    latestTx?.receiptNumber || primaryFee.id.slice(-8).toUpperCase(),
+                                  studentName: primaryFee.studentName,
+                                  studentEmail: primaryFee.studentEmail,
+                                  studentPhone: primaryFee.studentPhone,
+                                  feeCategory: primaryFee.feeCategory,
+                                  currency: primaryFee.currency,
+                                  amountPaidNow: primaryFee.paidAmount,
+                                  totalFee: primaryFee.totalAmount,
+                                  totalPaidToDate: primaryFee.paidAmount,
+                                  dueAmount: primaryFee.dueAmount,
+                                  paymentMethod: latestTx?.method || 'CASH',
+                                  paidAt: latestTx?.paidAt || primaryFee.lastPaymentDate,
+                                  notes: latestTx?.notes || primaryFee.notes,
+                                  status: primaryFee.status,
+                                  issuedBy: currentUser.name,
+                                })
+                              }}
+                            >
+                              <Printer className="size-3" />
+                              Receipt
+                            </Button>
+                          )}
+
+                          {!isMultiFee &&
+                            primaryFee.paidAmount === 0 &&
+                            primaryFee.status !== 'CANCELLED' &&
+                            canManageFees && (
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="h-7 text-[11px] gap-1 px-2.5"
-                                onClick={() =>
-                                  handleOpenCreateForStudent({
-                                    id: group.studentId,
-                                    name: group.studentName,
-                                    email: group.studentEmail,
-                                    phone: group.studentPhone,
-                                  })
-                                }
+                                className="h-7 text-[11px] gap-1 px-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
+                                onClick={() => handleOpenInstallmentModal(primaryFee)}
                               >
                                 <Plus className="size-3" />
-                                Add Fee
+                                Installment
                               </Button>
                             )}
 
+                          {isMultiFee && (
+                            <Button
+                              size="sm"
+                              variant={isExpanded ? 'secondary' : 'outline'}
+                              className="h-7 text-[11px] gap-1 px-2"
+                              onClick={() => toggleStudentExpanded(group.studentId)}
+                            >
+                              {isExpanded ? 'Hide' : `View ${group.records.length} Fees`}
+                              <ChevronDown
+                                className={`size-3.5 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </Button>
+                          )}
+
+                          {!isMultiFee && (
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 text-[11px] gap-1 px-2 text-muted-foreground"
-                              onClick={() =>
-                                setCollapsedStudents((prev) => ({
-                                  ...prev,
-                                  [group.studentId]: !prev[group.studentId],
-                                }))
-                              }
+                              aria-label={isExpanded ? 'Collapse fee details' : 'Expand fee details'}
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                              onClick={() => toggleStudentExpanded(group.studentId)}
                             >
-                              {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                              {isExpanded ? 'Hide Breakdown' : `Show ${group.records.length} Fees`}
+                              <ChevronDown
+                                className={`size-4 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
                             </Button>
-                          </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* Nested Fee Breakdown Rows */}
-                      {isExpanded && (
-                        <div className="divide-y divide-border/60 bg-background">
-                          {group.records.map((fee) => (
-                            <div
-                              key={fee.id}
-                              className="flex flex-col gap-2.5 p-3 pl-5 sm:flex-row sm:items-center sm:justify-between hover:bg-muted/20"
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-semibold text-foreground">{fee.feeCategory}</span>
-                                  {renderStatusBadge(fee.status)}
-                                  <span className="text-[11px] text-muted-foreground">
-                                    Date: {fee.lastPaymentDate || fee.dueDate || 'N/A'}
-                                  </span>
-                                </div>
-                                {fee.notes && (
-                                  <p className="text-[11px] text-muted-foreground truncate max-w-md">
-                                    Note: {fee.notes}
-                                  </p>
-                                )}
-                              </div>
+                      {/* Smooth Slide-Down Accordion Drawer Below Student Name */}
+                      <div
+                        className={`grid transition-all duration-300 ease-out ${
+                          isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                        }`}
+                      >
+                        <div className="overflow-hidden">
+                          <div className="border-t border-border/60 bg-muted/20 px-4 py-3 space-y-2.5">
+                            {isMultiFee ? (
+                              <div className="space-y-2">
+                                {group.records.map((fee) => (
+                                  <div
+                                    key={fee.id}
+                                    className="border-l-2 border-primary/50 pl-3 py-1.5 rounded-r-lg bg-background/70 border border-border/50 pr-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                                  >
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-semibold text-foreground">
+                                          {fee.feeCategory}
+                                        </span>
+                                        {renderStatusBadge(fee.status)}
+                                        <span className="text-[11px] text-muted-foreground">
+                                          Date: {fee.lastPaymentDate || fee.dueDate || 'N/A'}
+                                        </span>
+                                      </div>
+                                      {fee.notes && (
+                                        <p className="text-[11px] text-muted-foreground truncate max-w-md">
+                                          Note: {fee.notes}
+                                        </p>
+                                      )}
+                                    </div>
 
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-                                <div className="flex items-center gap-4 text-xs whitespace-nowrap">
-                                  <span>
-                                    Total: <strong>{fee.currency} {fee.totalAmount.toLocaleString()}</strong>
-                                  </span>
-                                  <span className="text-emerald-600 dark:text-emerald-400">
-                                    Paid: <strong>{fee.currency} {fee.paidAmount.toLocaleString()}</strong>
-                                  </span>
-                                  <span className="text-amber-600 dark:text-amber-400">
-                                    Due: <strong>{fee.currency} {fee.dueAmount.toLocaleString()}</strong>
-                                  </span>
-                                </div>
-                                {renderFeeActions(fee)}
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                                      <div className="flex items-center gap-4 text-xs tabular-nums whitespace-nowrap">
+                                        <span>
+                                          Total: <strong>{fee.currency} {fee.totalAmount.toLocaleString()}</strong>
+                                        </span>
+                                        <span className="text-emerald-600 dark:text-emerald-400">
+                                          Paid: <strong>{fee.currency} {fee.paidAmount.toLocaleString()}</strong>
+                                        </span>
+                                        <span className="text-amber-600 dark:text-amber-400">
+                                          Due: <strong>{fee.currency} {fee.dueAmount.toLocaleString()}</strong>
+                                        </span>
+                                      </div>
+                                      {renderFeeActions(fee)}
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
-                            </div>
-                          ))}
+                            ) : (
+                              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="text-[11px] text-muted-foreground space-y-0.5 min-w-0">
+                                  <p>
+                                    <span className="font-medium text-foreground">{primaryFee.feeCategory}</span>
+                                    {' • '}Date: {primaryFee.lastPaymentDate || primaryFee.dueDate || 'N/A'}
+                                    {' • '}Transactions: {primaryFee.transactions?.length || 0}
+                                  </p>
+                                  {primaryFee.notes ? (
+                                    <p className="truncate max-w-lg">Note: {primaryFee.notes}</p>
+                                  ) : (
+                                    <p className="italic">No remarks recorded</p>
+                                  )}
+                                </div>
+                                {renderFeeActions(primaryFee)}
+                              </div>
+                            )}
+
+                            {canCreateFee && (
+                              <div className="flex justify-end pt-1 border-t border-border/40">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/10"
+                                  onClick={() =>
+                                    handleOpenCreateForStudent(
+                                      {
+                                        id: group.studentId,
+                                        name: group.studentName,
+                                        email: group.studentEmail,
+                                        phone: group.studentPhone,
+                                      },
+                                      group.feeCategories.includes('Class Fee')
+                                        ? 'IELTS Test Booking'
+                                        : 'Class Fee'
+                                    )
+                                  }
+                                >
+                                  <Plus className="size-3" />
+                                  Add Another Fee
+                                </Button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      )}
+                      </div>
                     </div>
                   )
                 })}

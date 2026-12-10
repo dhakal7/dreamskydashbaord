@@ -53,7 +53,6 @@ export function getFeeRecordActivityMs(record: GroupableFeeRecord): number {
   return Math.max(
     toTimestampMs(record.activityAt),
     latestTxMs,
-    toTimestampMs(record.updatedAt),
     toTimestampMs(record.lastPaymentDate),
     toTimestampMs(record.createdAt),
     toTimestampMs(record.dueDate)

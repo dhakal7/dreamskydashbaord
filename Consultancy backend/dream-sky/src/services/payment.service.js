@@ -81,7 +81,6 @@ const getPaymentActivityTimestamp = (payment) => {
     : 0;
   return Math.max(
     latestTxMs,
-    toValidMs(payment.updatedAt),
     toValidMs(payment.createdAt)
   );
 };
@@ -170,7 +169,7 @@ const formatPaymentRecord = (p) => {
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
     notes: transactions[0]?.notes || '',
-    lastPaymentDate: transactions[0]?.paidAt || p.updatedAt || p.createdAt,
+    lastPaymentDate: transactions[0]?.paidAt || p.createdAt,
     activityAt: activityMs > 0 ? new Date(activityMs).toISOString() : p.createdAt,
     transactions,
   };
