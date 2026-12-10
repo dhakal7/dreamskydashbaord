@@ -38,6 +38,15 @@ class PaymentController {
     }
   }
 
+  async listMissingEnrolled(req, res) {
+    try {
+      const items = await paymentService.listMissingEnrolledStudents(req.user);
+      res.json({ success: true, data: items, total: items.length });
+    } catch (err) {
+      this.handleError(res, err);
+    }
+  }
+
   async getOutstandingSummary(req, res) {
     try {
       const summary = await paymentService.getOutstandingSummary(req.user);
@@ -145,10 +154,11 @@ class PaymentController {
   async updatePayment(req, res) {
     try {
       const { id } = req.params;
-      const { totalAmount, paidAmount, status, notes } = req.body;
+      const { feeCategory, totalAmount, paidAmount, status, notes } = req.body;
 
       const updated = await paymentService.updatePayment({
         id,
+        feeCategory,
         totalAmount,
         paidAmount,
         status,

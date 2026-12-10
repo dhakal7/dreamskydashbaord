@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react'
 import {
   Wallet, Mail, CheckCircle2, Clock, Search, DollarSign, RefreshCw, Plus, Trash2,
-  FileText, Lock, History, AlertTriangle, Receipt, Printer
+  FileText, Lock, History, AlertTriangle, Receipt, Printer, ChevronDown, ChevronRight, UserPlus
 } from 'lucide-react'
 import { toast } from 'sonner'
 import dayjs from 'dayjs'
 import { printFeeReceipt } from './fee-receipt-print'
+import { groupFeesByStudent } from '../lib/fee-grouping'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,9 +25,19 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import type { FeePaymentStatus } from '@/types'
 import { api, isMockMode } from '@/lib/api-client'
 import { useAuthStore } from '@/store/auth-store'
-import { usePayments, paymentKeys } from '@/hooks/use-payments'
+import { usePayments, useMissingEnrolledPayments, paymentKeys } from '@/hooks/use-payments'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ApiPaymentItem, ApiPaymentTransaction } from '@/api/payment-api'
+
+const FEE_CATEGORY_OPTIONS = [
+  { value: 'Class Fee', label: 'Class Fee (IELTS/PTE)' },
+  { value: 'IELTS Test Booking', label: 'IELTS Test Booking' },
+  { value: 'PTE Test Booking', label: 'PTE Test Booking' },
+  { value: 'Registration Fee', label: 'Registration Fee' },
+  { value: 'Application Fee', label: 'Application Fee' },
+  { value: 'Tuition Fee', label: 'Tuition Fee' },
+  { value: 'Visa Processing Fee', label: 'Visa Processing Fee' },
+] as const
 
 export interface DisplayTransactionRecord {
   id: string
@@ -59,6 +70,9 @@ export interface DisplayFeeRecord {
   status: FeePaymentStatus
   dueDate?: string
   lastPaymentDate?: string
+  createdAt?: string
+  updatedAt?: string
+  activityAt?: string
   lastReminderSentAt?: string
   notes?: string
   transactions?: ApiPaymentTransaction[]
@@ -83,7 +97,15 @@ export function FeeManagementPanel() {
     error: paymentsError,
     refetch: refetchPayments,
     isFetching: isPaymentsFetching,
-  } = usePayments()
+  } = usePayments({ limit: 500 })
+
+  const {
+    data: missingEnrolledData,
+    isLoading: isMissingEnrolledLoading,
+    refetch: refetchMissingEnrolled,
+  } = useMissingEnrolledPayments()
+
+  const missingEnrolled = missingEnrolledData || []
 
   // ── 2. Database Fee List ────────────────────────────────────────────────────
   const combinedFees = useMemo<DisplayFeeRecord[]>(() => {
@@ -105,6 +127,9 @@ export function FeeManagementPanel() {
       status: p.status,
       dueDate: p.dueDate || (p.createdAt ? dayjs(p.createdAt).format('YYYY-MM-DD') : 'N/A'),
       lastPaymentDate: p.lastPaymentDate ? dayjs(p.lastPaymentDate).format('YYYY-MM-DD') : undefined,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+      activityAt: p.activityAt,
       lastReminderSentAt: p.lastReminderSentAt,
       notes: p.notes,
       transactions: p.transactions || [],
@@ -114,9 +139,11 @@ export function FeeManagementPanel() {
     return liveList
   }, [isMock, dbPayments])
 
-  const [activeView, setActiveView] = useState<'fees' | 'transactions'>('fees')
+  const [activeView, setActiveView] = useState<'fees' | 'transactions' | 'missing'>('fees')
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | FeePaymentStatus>('ALL')
+  const [missingSearchQuery, setMissingSearchQuery] = useState('')
+  const [collapsedStudents, setCollapsedStudents] = useState<Record<string, boolean>>({})
   const [txSearchQuery, setTxSearchQuery] = useState('')
   const [txMethodFilter, setTxMethodFilter] = useState<string>('ALL')
   const [studentSearch, setStudentSearch] = useState('')
@@ -174,8 +201,15 @@ export function FeeManagementPanel() {
   // Modals & Inspection States
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [selectedStudentId, setSelectedStudentId] = useState('')
+  const [preselectedStudent, setPreselectedStudent] = useState<{
+    id: string
+    name: string
+    email: string
+    phone: string
+    studentId: string
+  } | null>(null)
   const [feeCategory, setFeeCategory] = useState('Class Fee')
-  const [totalAmountInput, setTotalAmountInput] = useState('12000')
+  const [totalAmountInput, setTotalAmountInput] = useState('2500')
   const [paidAmountInput, setPaidAmountInput] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState('Cash')
   const [notesInput, setNotesInput] = useState('')
@@ -183,6 +217,7 @@ export function FeeManagementPanel() {
 
   // Edit Modal State
   const [editRecord, setEditRecord] = useState<DisplayFeeRecord | null>(null)
+  const [newFeeCategory, setNewFeeCategory] = useState<string>('Class Fee')
   const [newTotalAmount, setNewTotalAmount] = useState<number>(0)
   const [newPaidAmount, setNewPaidAmount] = useState<number>(0)
   const [newStatus, setNewStatus] = useState<FeePaymentStatus>('FULL_PAID')
@@ -226,24 +261,27 @@ export function FeeManagementPanel() {
   )
 
   const allStudents = useMemo(() => {
-    if (isMock) {
-      return storeStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        email: s.email,
-        phone: s.phone,
-        studentId: s.studentId,
-      }))
+    const baseList = isMock
+      ? storeStudents.map((s) => ({
+          id: s.id,
+          name: s.name,
+          email: s.email,
+          phone: s.phone,
+          studentId: s.studentId,
+        }))
+      : (liveStudentsData?.students || []).map((s) => ({
+          id: s.id,
+          name: `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Unknown Student',
+          email: s.email || '',
+          phone: s.phone || '',
+          studentId: s.id,
+        }))
+
+    if (preselectedStudent && !baseList.some((s) => s.id === preselectedStudent.id)) {
+      return [preselectedStudent, ...baseList]
     }
-    const list = liveStudentsData?.students || []
-    return list.map((s) => ({
-      id: s.id,
-      name: `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Unknown Student',
-      email: s.email || '',
-      phone: s.phone || '',
-      studentId: s.id,
-    }))
-  }, [isMock, liveStudentsData, storeStudents])
+    return baseList
+  }, [isMock, liveStudentsData, storeStudents, preselectedStudent])
 
   // Computed Statistics
   const stats = useMemo(() => {
@@ -259,19 +297,57 @@ export function FeeManagementPanel() {
 
   // Filtered Fee Roster
   const filteredFees = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim()
     return combinedFees.filter((fee) => {
       const matchesSearch =
-        fee.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        fee.studentEmail.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        fee.feeCategory.toLowerCase().includes(searchQuery.toLowerCase())
+        !q ||
+        fee.studentName.toLowerCase().includes(q) ||
+        fee.studentEmail.toLowerCase().includes(q) ||
+        fee.studentPhone.toLowerCase().includes(q) ||
+        fee.feeCategory.toLowerCase().includes(q) ||
+        (fee.notes && fee.notes.toLowerCase().includes(q))
       const matchesStatus = statusFilter === 'ALL' || fee.status === statusFilter
       return matchesSearch && matchesStatus
     })
   }, [combinedFees, searchQuery, statusFilter])
 
+  // Unified Student Fee Cards (groups multiple fees per student, newest activity first)
+  const groupedFeeCards = useMemo(() => groupFeesByStudent(filteredFees), [filteredFees])
+
+  // Filtered Missing Enrolled Students
+  const filteredMissingEnrolled = useMemo(() => {
+    const q = missingSearchQuery.toLowerCase().trim()
+    if (!q) return missingEnrolled
+    return missingEnrolled.filter(
+      (s) =>
+        s.studentName.toLowerCase().includes(q) ||
+        s.studentPhone.toLowerCase().includes(q) ||
+        s.studentEmail.toLowerCase().includes(q) ||
+        (s.className && s.className.toLowerCase().includes(q)) ||
+        (s.courseType && s.courseType.toLowerCase().includes(q))
+    )
+  }, [missingEnrolled, missingSearchQuery])
+
+  function handleOpenCreateForStudent(
+    student: { id: string; name: string; email?: string; phone?: string },
+    suggestedCategory = 'Class Fee'
+  ) {
+    setPreselectedStudent({
+      id: student.id,
+      name: student.name,
+      email: student.email && student.email !== 'N/A' ? student.email : '',
+      phone: student.phone && student.phone !== 'N/A' ? student.phone : '',
+      studentId: student.id,
+    })
+    setSelectedStudentId(student.id)
+    setFeeCategory(suggestedCategory)
+    setIsCreateOpen(true)
+  }
+
   // Open Edit Modal
   function handleOpenUpdateModal(record: DisplayFeeRecord) {
     setEditRecord(record)
+    setNewFeeCategory(record.feeCategory || 'Class Fee')
     setNewTotalAmount(record.totalAmount)
     setNewPaidAmount(record.paidAmount)
     setNewStatus(record.status)
@@ -309,6 +385,7 @@ export function FeeManagementPanel() {
     setIsUpdatingFee(true)
     try {
       await api.patch(`/payments/${editRecord.id}`, {
+        feeCategory: newFeeCategory.trim() || editRecord.feeCategory,
         totalAmount: total,
         status: finalStatus,
         notes: updateNotes.trim() || undefined,
@@ -441,6 +518,7 @@ export function FeeManagementPanel() {
       ])
       setIsCreateOpen(false)
       setSelectedStudentId('')
+      setPreselectedStudent(null)
       setPaidAmountInput('0')
       setNotesInput('')
     } catch (err: any) {
@@ -543,7 +621,10 @@ export function FeeManagementPanel() {
                   size="sm"
                   variant="outline"
                   className="h-8 text-xs gap-1.5 border-border hover:bg-muted"
-                  onClick={() => refetchPayments()}
+                  onClick={() => {
+                    refetchPayments()
+                    refetchMissingEnrolled()
+                  }}
                   disabled={isPaymentsFetching}
                 >
                   <RefreshCw className={`size-3.5 ${isPaymentsFetching ? 'animate-spin' : ''}`} />
@@ -554,7 +635,11 @@ export function FeeManagementPanel() {
                 <Button
                   size="sm"
                   className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 text-xs h-8 shadow-sm font-medium"
-                  onClick={() => setIsCreateOpen(true)}
+                  onClick={() => {
+                    setPreselectedStudent(null)
+                    setSelectedStudentId('')
+                    setIsCreateOpen(true)
+                  }}
                 >
                   <Plus className="size-3.5" />
                   Add Student Fee
@@ -652,9 +737,9 @@ export function FeeManagementPanel() {
           </div>
         )}
 
-        {/* View Switcher Tabs (Fee Ledgers vs All Transactions) */}
+        {/* View Switcher Tabs (Fee Ledgers vs All Transactions vs Missing Fee Records) */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border/60 pb-3">
-          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-muted/60 border border-border/50">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-muted/60 border border-border/50">
             <button
               type="button"
               onClick={() => setActiveView('fees')}
@@ -667,7 +752,7 @@ export function FeeManagementPanel() {
               <Wallet className="size-3.5" />
               <span>Fee Ledgers</span>
               <Badge variant="secondary" className="text-[10px] py-0 px-1.5 h-4 ml-0.5">
-                {combinedFees.length}
+                {groupedFeeCards.length}
               </Badge>
             </button>
             <button
@@ -685,6 +770,21 @@ export function FeeManagementPanel() {
                 {allTransactions.length}
               </Badge>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('missing')}
+              className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
+                activeView === 'missing'
+                  ? 'bg-background text-foreground shadow-sm font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <UserPlus className="size-3.5" />
+              <span>Missing Fee Records</span>
+              <Badge variant="secondary" className="text-[10px] py-0 px-1.5 h-4 ml-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                {missingEnrolled.length}
+              </Badge>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -695,7 +795,7 @@ export function FeeManagementPanel() {
           </div>
         </div>
 
-        {/* VIEW 1: FEE LEDGERS */}
+        {/* VIEW 1: FEE LEDGERS (Grouped One Card per Student, Newest Activity First) */}
         {activeView === 'fees' && (
           <div className="space-y-4">
             {/* Search & Filter Toolbar */}
@@ -746,204 +846,488 @@ export function FeeManagementPanel() {
               </div>
             </div>
 
-            {/* Fee Collection Roster Table */}
+            {/* Unified Student Fee Cards */}
+            {isPaymentsLoading && !isMock ? (
+              <div className="rounded-xl border border-border/70 bg-background py-10 text-center text-xs text-muted-foreground">
+                <div className="flex flex-col items-center justify-center gap-2">
+                  <RefreshCw className="size-5 animate-spin text-primary" />
+                  <span>Loading verified payment records from database…</span>
+                </div>
+              </div>
+            ) : groupedFeeCards.length === 0 ? (
+              <div className="rounded-xl border border-border/70 bg-background py-8 text-center text-xs text-muted-foreground">
+                No fee records found matching your query.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {groupedFeeCards.map((group) => {
+                  const isMultiFee = group.records.length > 1
+                  const isExpanded = !collapsedStudents[group.studentId]
+
+                  const renderStatusBadge = (status: FeePaymentStatus) => {
+                    if (status === 'FULL_PAID') {
+                      return (
+                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 border-emerald-300 dark:border-emerald-800">
+                          Fully Paid
+                        </Badge>
+                      )
+                    }
+                    if (status === 'DUE') {
+                      return (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border-amber-300 dark:border-amber-800">
+                          Fee Due
+                        </Badge>
+                      )
+                    }
+                    if (status === 'UNPAID') {
+                      return (
+                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border-rose-300 dark:border-rose-800">
+                          Unpaid
+                        </Badge>
+                      )
+                    }
+                    return (
+                      <Badge variant="secondary" className="text-muted-foreground">
+                        Cancelled
+                      </Badge>
+                    )
+                  }
+
+                  const renderFeeActions = (fee: DisplayFeeRecord) => {
+                    const isPaid = fee.status === 'FULL_PAID'
+                    const isCancelled = fee.status === 'CANCELLED'
+                    const txCount = fee.transactions ? fee.transactions.length : 0
+
+                    return (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {fee.paidAmount > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 text-foreground hover:bg-muted"
+                            onClick={() => {
+                              const latestTx = fee.transactions && fee.transactions.length > 0 ? fee.transactions[0] : undefined
+                              printFeeReceipt({
+                                receiptNumber: latestTx?.receiptNumber || fee.id.slice(-8).toUpperCase(),
+                                studentName: fee.studentName,
+                                studentEmail: fee.studentEmail,
+                                studentPhone: fee.studentPhone,
+                                feeCategory: fee.feeCategory,
+                                currency: fee.currency,
+                                amountPaidNow: fee.paidAmount,
+                                totalFee: fee.totalAmount,
+                                totalPaidToDate: fee.paidAmount,
+                                dueAmount: fee.dueAmount,
+                                paymentMethod: latestTx?.method || 'CASH',
+                                paidAt: latestTx?.paidAt || fee.lastPaymentDate,
+                                notes: latestTx?.notes || fee.notes,
+                                status: fee.status,
+                                issuedBy: currentUser.name,
+                              })
+                            }}
+                          >
+                            <Printer className="size-3" />
+                            Receipt
+                          </Button>
+                        )}
+
+                        {txCount > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/5"
+                            onClick={() => setHistoryRecord(fee)}
+                          >
+                            <History className="size-3" />
+                            History ({txCount})
+                          </Button>
+                        )}
+
+                        {canManageFees && !isPaid && !isCancelled && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
+                            onClick={() => handleOpenInstallmentModal(fee)}
+                          >
+                            <Plus className="size-3" />
+                            Installment
+                          </Button>
+                        )}
+
+                        {canManageFees && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 text-muted-foreground hover:text-foreground"
+                            onClick={() => handleOpenUpdateModal(fee)}
+                          >
+                            <RefreshCw className="size-3 text-muted-foreground" />
+                            Update Fee
+                          </Button>
+                        )}
+
+                        {!isPaid && !isCancelled && canSendReminder && (
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="h-7 text-[11px] gap-1 px-2 bg-amber-600 hover:bg-amber-700 text-white"
+                            onClick={() => handleOpenMailModal(fee)}
+                          >
+                            <Mail className="size-3" />
+                            Send Mail
+                          </Button>
+                        )}
+
+                        {canDeleteFee && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-900 dark:text-rose-400"
+                            onClick={() => setDeleteRecord(fee)}
+                          >
+                            <Trash2 className="size-3" />
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  }
+
+                  if (!isMultiFee) {
+                    const fee = group.records[0]
+                    const isPaid = fee.status === 'FULL_PAID'
+                    const isDue = fee.status === 'DUE'
+                    const isUnpaid = fee.status === 'UNPAID'
+                    const isCancelled = fee.status === 'CANCELLED'
+
+                    return (
+                      <div
+                        key={group.studentId}
+                        className="rounded-xl border border-border/70 bg-background p-3.5 hover:bg-muted/20 transition-colors"
+                      >
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <PersonAvatar name={fee.studentName} className="size-9 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-xs font-semibold text-foreground">{fee.studentName}</p>
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-medium">
+                                  {fee.feeCategory}
+                                </Badge>
+                                {isPaid && renderStatusBadge('FULL_PAID')}
+                                {isDue && renderStatusBadge('DUE')}
+                                {isUnpaid && renderStatusBadge('UNPAID')}
+                                {isCancelled && (
+                                  <Badge variant="secondary" className="text-muted-foreground">
+                                    Cancelled
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
+                                {fee.studentPhone && fee.studentPhone !== 'N/A' && <span>{fee.studentPhone}</span>}
+                                {fee.studentEmail && fee.studentEmail !== 'N/A' && <span>{fee.studentEmail}</span>}
+                                <span>Date: {fee.lastPaymentDate || fee.dueDate || 'N/A'}</span>
+                              </div>
+                              {fee.notes && (
+                                <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-md">
+                                  Note: {fee.notes}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between lg:justify-end">
+                            <div className="grid grid-cols-3 gap-4 text-xs border border-border/60 rounded-lg px-3 py-1.5 bg-muted/20">
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Total</p>
+                                <p className="font-semibold text-foreground whitespace-nowrap">
+                                  {fee.currency} {fee.totalAmount.toLocaleString()}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Paid</p>
+                                <p className="font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                                  {fee.currency} {fee.paidAmount.toLocaleString()}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Due</p>
+                                <p className="font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                                  {fee.currency} {fee.dueAmount.toLocaleString()}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {canCreateFee && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/10"
+                                  onClick={() =>
+                                    handleOpenCreateForStudent(
+                                      {
+                                        id: fee.studentId,
+                                        name: fee.studentName,
+                                        email: fee.studentEmail,
+                                        phone: fee.studentPhone,
+                                      },
+                                      fee.feeCategory === 'Class Fee' ? 'IELTS Test Booking' : 'Class Fee'
+                                    )
+                                  }
+                                >
+                                  <Plus className="size-3" />
+                                  Add Fee
+                                </Button>
+                              )}
+                              {renderFeeActions(fee)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div
+                      key={group.studentId}
+                      className="rounded-xl border border-primary/25 bg-background shadow-sm overflow-hidden"
+                    >
+                      {/* Unified Student Card Header */}
+                      <div className="bg-muted/30 p-3.5 border-b border-border/60">
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <PersonAvatar name={group.studentName} className="size-9 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-xs font-bold text-foreground">{group.studentName}</p>
+                                <Badge className="bg-primary/10 text-primary border-primary/20 text-[10px] py-0 px-1.5">
+                                  {group.records.length} Fees Combined
+                                </Badge>
+                                {renderStatusBadge(group.overallStatus)}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                {group.feeCategories.map((cat) => (
+                                  <Badge key={cat} variant="outline" className="text-[10px] py-0 px-1.5 bg-background">
+                                    {cat}
+                                  </Badge>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
+                                {group.studentPhone && group.studentPhone !== 'N/A' && <span>{group.studentPhone}</span>}
+                                {group.studentEmail && group.studentEmail !== 'N/A' && <span>{group.studentEmail}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
+                            <div className="grid grid-cols-3 gap-4 text-xs border border-border/70 rounded-lg px-3 py-1.5 bg-background">
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Combined Total</p>
+                                <p className="font-bold text-foreground whitespace-nowrap">
+                                  {group.currency} {group.totalAmount.toLocaleString()}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Combined Paid</p>
+                                <p className="font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                                  {group.currency} {group.paidAmount.toLocaleString()}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-muted-foreground">Combined Due</p>
+                                <p className="font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                                  {group.currency} {group.dueAmount.toLocaleString()}
+                                </p>
+                              </div>
+                            </div>
+
+                            {canCreateFee && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px] gap-1 px-2.5"
+                                onClick={() =>
+                                  handleOpenCreateForStudent({
+                                    id: group.studentId,
+                                    name: group.studentName,
+                                    email: group.studentEmail,
+                                    phone: group.studentPhone,
+                                  })
+                                }
+                              >
+                                <Plus className="size-3" />
+                                Add Fee
+                              </Button>
+                            )}
+
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-[11px] gap-1 px-2 text-muted-foreground"
+                              onClick={() =>
+                                setCollapsedStudents((prev) => ({
+                                  ...prev,
+                                  [group.studentId]: !prev[group.studentId],
+                                }))
+                              }
+                            >
+                              {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                              {isExpanded ? 'Hide Breakdown' : `Show ${group.records.length} Fees`}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Nested Fee Breakdown Rows */}
+                      {isExpanded && (
+                        <div className="divide-y divide-border/60 bg-background">
+                          {group.records.map((fee) => (
+                            <div
+                              key={fee.id}
+                              className="flex flex-col gap-2.5 p-3 pl-5 sm:flex-row sm:items-center sm:justify-between hover:bg-muted/20"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-semibold text-foreground">{fee.feeCategory}</span>
+                                  {renderStatusBadge(fee.status)}
+                                  <span className="text-[11px] text-muted-foreground">
+                                    Date: {fee.lastPaymentDate || fee.dueDate || 'N/A'}
+                                  </span>
+                                </div>
+                                {fee.notes && (
+                                  <p className="text-[11px] text-muted-foreground truncate max-w-md">
+                                    Note: {fee.notes}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                                <div className="flex items-center gap-4 text-xs whitespace-nowrap">
+                                  <span>
+                                    Total: <strong>{fee.currency} {fee.totalAmount.toLocaleString()}</strong>
+                                  </span>
+                                  <span className="text-emerald-600 dark:text-emerald-400">
+                                    Paid: <strong>{fee.currency} {fee.paidAmount.toLocaleString()}</strong>
+                                  </span>
+                                  <span className="text-amber-600 dark:text-amber-400">
+                                    Due: <strong>{fee.currency} {fee.dueAmount.toLocaleString()}</strong>
+                                  </span>
+                                </div>
+                                {renderFeeActions(fee)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* VIEW 3: MISSING FEE RECORDS (Enrolled IELTS/PTE Students With No Fee Yet) */}
+        {activeView === 'missing' && (
+          <div className="space-y-4">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search missing enrolled students by name, phone, or class…"
+                  value={missingSearchQuery}
+                  onChange={(e) => setMissingSearchQuery(e.target.value)}
+                  className="pl-9 h-9 text-xs"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Showing enrolled IELTS/PTE students with no fee record yet (newest enrolled first).
+              </p>
+            </div>
+
             <div className="rounded-lg border border-border/70 overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50 text-muted-foreground border-b border-border/60">
                     <tr>
-                      <th className="p-3 font-semibold">Student Details</th>
-                      <th className="p-3 font-semibold">Fee Category</th>
-                      <th className="p-3 font-semibold">Total Amount</th>
-                      <th className="p-3 font-semibold">Paid Amount</th>
-                      <th className="p-3 font-semibold">Due Balance</th>
-                      <th className="p-3 font-semibold">Status</th>
-                      <th className="p-3 font-semibold text-right">Actions</th>
+                      <th className="p-3 font-semibold">Student</th>
+                      <th className="p-3 font-semibold">Contact</th>
+                      <th className="p-3 font-semibold">Class / Program</th>
+                      <th className="p-3 font-semibold">Enrolled Date</th>
+                      <th className="p-3 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60 bg-background">
-                    {/* Loading skeleton */}
-                    {isPaymentsLoading && !isMock && (
+                    {isMissingEnrolledLoading && !isMock ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-10 text-muted-foreground">
-                          <div className="flex flex-col items-center justify-center gap-2">
-                            <RefreshCw className="size-5 animate-spin text-primary" />
-                            <span>Loading verified payment records from database…</span>
-                          </div>
+                        <td colSpan={5} className="text-center py-8 text-muted-foreground">
+                          Loading enrolled students missing fee records…
                         </td>
                       </tr>
-                    )}
-
-                    {/* Empty State */}
-                    {!isPaymentsLoading && filteredFees.length === 0 && (
+                    ) : filteredMissingEnrolled.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-8 text-muted-foreground">
-                          No fee records found matching your query.
+                        <td colSpan={5} className="text-center py-8 text-muted-foreground">
+                          All enrolled students already have fee records!
                         </td>
                       </tr>
-                    )}
-
-                    {/* Populated records */}
-                    {!isPaymentsLoading && filteredFees.map((fee) => {
-                      const isPaid = fee.status === 'FULL_PAID'
-                      const isDue = fee.status === 'DUE'
-                      const isUnpaid = fee.status === 'UNPAID'
-                      const isCancelled = fee.status === 'CANCELLED'
-                      const txCount = fee.transactions ? fee.transactions.length : 0
-
-                      return (
-                        <tr key={fee.id} className="hover:bg-muted/30 transition-colors">
+                    ) : (
+                      filteredMissingEnrolled.map((student) => (
+                        <tr key={student.studentId} className="hover:bg-muted/30 transition-colors">
                           <td className="p-3">
                             <div className="flex items-center gap-2.5">
-                              <PersonAvatar name={fee.studentName} className="size-7" />
+                              <PersonAvatar name={student.studentName} className="size-7" />
                               <div>
-                                <p className="font-semibold text-foreground">{fee.studentName}</p>
-                                <p className="text-[11px] text-muted-foreground">{fee.studentEmail}</p>
-                                {fee.studentPhone && fee.studentPhone !== 'N/A' && (
-                                  <p className="text-[10px] text-muted-foreground">{fee.studentPhone}</p>
-                                )}
+                                <p className="font-semibold text-foreground">{student.studentName}</p>
+                                <p className="text-[10px] text-muted-foreground">{student.currentStage}</p>
                               </div>
                             </div>
                           </td>
                           <td className="p-3">
-                            <p className="font-medium text-foreground">{fee.feeCategory}</p>
-                            <p className="text-[10px] text-muted-foreground">Due: {fee.dueDate || 'N/A'}</p>
-                          </td>
-                          <td className="p-3 font-semibold text-foreground">
-                            {fee.currency} {fee.totalAmount.toLocaleString()}
-                          </td>
-                          <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">
-                            {fee.currency} {fee.paidAmount.toLocaleString()}
-                          </td>
-                          <td className="p-3 font-semibold text-amber-600 dark:text-amber-400">
-                            {fee.currency} {fee.dueAmount.toLocaleString()}
+                            <p className="text-foreground">{student.studentPhone}</p>
+                            {student.studentEmail && student.studentEmail !== 'N/A' && (
+                              <p className="text-[10px] text-muted-foreground">{student.studentEmail}</p>
+                            )}
                           </td>
                           <td className="p-3">
-                            {isPaid && (
-                              <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 border-emerald-300 dark:border-emerald-800">
-                                Fully Paid
-                              </Badge>
-                            )}
-                            {isDue && (
-                              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border-amber-300 dark:border-amber-800">
-                                Fee Due
-                              </Badge>
-                            )}
-                            {isUnpaid && (
-                              <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border-rose-300 dark:border-rose-800">
-                                Unpaid
-                              </Badge>
-                            )}
-                            {isCancelled && (
-                              <Badge variant="secondary" className="text-muted-foreground">
-                                Cancelled
-                              </Badge>
-                            )}
-                            {fee.lastReminderSentAt && (
-                              <p className="text-[9px] text-muted-foreground mt-0.5">
-                                Reminder: {fee.lastReminderSentAt}
-                              </p>
-                            )}
-                          </td>
-                          <td className="p-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Print Receipt button */}
-                              {fee.paidAmount > 0 && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-[11px] gap-1 px-2 text-foreground hover:bg-muted"
-                                  onClick={() => {
-                                    const latestTx = fee.transactions && fee.transactions.length > 0 ? fee.transactions[0] : undefined
-                                    printFeeReceipt({
-                                      receiptNumber: latestTx?.receiptNumber || fee.id.slice(-8).toUpperCase(),
-                                      studentName: fee.studentName,
-                                      studentEmail: fee.studentEmail,
-                                      studentPhone: fee.studentPhone,
-                                      feeCategory: fee.feeCategory,
-                                      currency: fee.currency,
-                                      amountPaidNow: fee.paidAmount,
-                                      totalFee: fee.totalAmount,
-                                      totalPaidToDate: fee.paidAmount,
-                                      dueAmount: fee.dueAmount,
-                                      paymentMethod: latestTx?.method || 'CASH',
-                                      paidAt: latestTx?.paidAt || fee.lastPaymentDate,
-                                      notes: latestTx?.notes || fee.notes,
-                                      status: fee.status,
-                                      issuedBy: currentUser.name,
-                                    })
-                                  }}
-                                >
-                                  <Printer className="size-3" />
-                                  Receipt
-                                </Button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {student.courseType && (
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                                  {student.courseType}
+                                </Badge>
                               )}
-
-                              {/* Transaction history button */}
-                              {txCount > 0 && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-[11px] gap-1 px-2 text-primary hover:bg-primary/5"
-                                  onClick={() => setHistoryRecord(fee)}
-                                >
-                                  <History className="size-3" />
-                                  History ({txCount})
-                                </Button>
-                              )}
-
-                              {canManageFees && !isPaid && !isCancelled && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-[11px] gap-1 px-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
-                                  onClick={() => handleOpenInstallmentModal(fee)}
-                                >
-                                  <Plus className="size-3" />
-                                  Installment
-                                </Button>
-                              )}
-
-                              {canManageFees && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-[11px] gap-1 px-2 text-muted-foreground hover:text-foreground"
-                                  onClick={() => handleOpenUpdateModal(fee)}
-                                >
-                                  <RefreshCw className="size-3 text-muted-foreground" />
-                                  Update Fee
-                                </Button>
-                              )}
-
-                              {!isPaid && !isCancelled && canSendReminder && (
-                                <Button
-                                  size="sm"
-                                  variant="default"
-                                  className="h-7 text-[11px] gap-1 px-2 bg-amber-600 hover:bg-amber-700 text-white"
-                                  onClick={() => handleOpenMailModal(fee)}
-                                >
-                                  <Mail className="size-3" />
-                                  Send Mail
-                                </Button>
-                              )}
-
-                              {canDeleteFee && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-[11px] gap-1 px-2 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-900 dark:text-rose-400"
-                                  onClick={() => setDeleteRecord(fee)}
-                                >
-                                  <Trash2 className="size-3" />
-                                  Delete
-                                </Button>
-                              )}
+                              <span className="text-muted-foreground">{student.className || 'Enrolled'}</span>
                             </div>
                           </td>
+                          <td className="p-3 whitespace-nowrap text-muted-foreground">
+                            {student.enrolledAt ? dayjs(student.enrolledAt).format('YYYY-MM-DD') : 'N/A'}
+                          </td>
+                          <td className="p-3 text-right">
+                            {canCreateFee && (
+                              <Button
+                                size="sm"
+                                className="h-7 text-[11px] gap-1 px-2.5 bg-primary text-primary-foreground hover:bg-primary/90"
+                                onClick={() =>
+                                  handleOpenCreateForStudent(
+                                    {
+                                      id: student.studentId,
+                                      name: student.studentName,
+                                      email: student.studentEmail,
+                                      phone: student.studentPhone,
+                                    },
+                                    'Class Fee'
+                                  )
+                                }
+                              >
+                                <Plus className="size-3" />
+                                Record Fee
+                              </Button>
+                            )}
+                          </td>
                         </tr>
-                      )
-                    })}
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1125,7 +1509,16 @@ export function FeeManagementPanel() {
       </CardContent>
 
       {/* CREATE STUDENT FEE MODAL */}
-      <Dialog open={isCreateOpen && canCreateFee} onOpenChange={setIsCreateOpen}>
+      <Dialog
+        open={isCreateOpen && canCreateFee}
+        onOpenChange={(open) => {
+          setIsCreateOpen(open)
+          if (!open) {
+            setPreselectedStudent(null)
+            setSelectedStudentId('')
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
@@ -1170,11 +1563,11 @@ export function FeeManagementPanel() {
                   <SelectValue placeholder="Select fee category" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Class Fee">Class Fee (IELTS/PTE)</SelectItem>
-                  <SelectItem value="Registration Fee">Registration Fee</SelectItem>
-                  <SelectItem value="Application Fee">Application Fee</SelectItem>
-                  <SelectItem value="Tuition Fee">Tuition Fee</SelectItem>
-                  <SelectItem value="Visa Processing Fee">Visa Processing Fee</SelectItem>
+                  {FEE_CATEGORY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -1228,7 +1621,16 @@ export function FeeManagementPanel() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setIsCreateOpen(false)} disabled={isCreatingFee}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setIsCreateOpen(false)
+                setPreselectedStudent(null)
+                setSelectedStudentId('')
+              }}
+              disabled={isCreatingFee}
+            >
               Cancel
             </Button>
             <Button size="sm" onClick={handleCreateFeeRecord} disabled={isCreatingFee || !canCreateFee}>
@@ -1258,11 +1660,27 @@ export function FeeManagementPanel() {
                   <strong>Record Source:</strong> {editRecord.source === 'database' ? 'Live Database' : 'Local Draft'}
                 </p>
                 <p>
-                  <strong>Fee Category:</strong> {editRecord.feeCategory}
-                </p>
-                <p>
                   <strong>Student Email:</strong> {editRecord.studentEmail}
                 </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold">Fee Category</label>
+                <Select value={newFeeCategory} onValueChange={setNewFeeCategory} disabled={isUpdatingFee}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Select fee category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FEE_CATEGORY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                    {!FEE_CATEGORY_OPTIONS.some((opt) => opt.value === newFeeCategory) && newFeeCategory && (
+                      <SelectItem value={newFeeCategory}>{newFeeCategory}</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

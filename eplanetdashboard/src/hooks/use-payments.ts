@@ -7,18 +7,32 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { isMockMode } from '@/lib/api-client'
-import { paymentApi, type PaymentListParams, type ApiPaymentItem } from '@/api/payment-api'
+import {
+  paymentApi,
+  type PaymentListParams,
+  type ApiPaymentItem,
+  type MissingEnrolledStudentItem,
+} from '@/api/payment-api'
 
 export const paymentKeys = {
   all: ['payments'] as const,
   lists: () => [...paymentKeys.all, 'list'] as const,
   list: (params?: PaymentListParams) => [...paymentKeys.lists(), params] as const,
+  missingEnrolled: () => [...paymentKeys.all, 'missing-enrolled'] as const,
 }
 
 export function usePayments(params?: PaymentListParams) {
   return useQuery<ApiPaymentItem[], Error>({
     queryKey: paymentKeys.list(params),
     queryFn: () => paymentApi.list(params),
+    enabled: !isMockMode(),
+  })
+}
+
+export function useMissingEnrolledPayments() {
+  return useQuery<MissingEnrolledStudentItem[], Error>({
+    queryKey: paymentKeys.missingEnrolled(),
+    queryFn: () => paymentApi.listMissingEnrolled(),
     enabled: !isMockMode(),
   })
 }

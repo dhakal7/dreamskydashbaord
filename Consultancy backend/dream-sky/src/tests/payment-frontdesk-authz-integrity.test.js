@@ -486,3 +486,155 @@ test("7. Payment method mapping supports CASH, BANK_TRANSFER, CARD, CHEQUE; role
     prisma.$transaction = origTx;
   }
 });
+
+test("8. listPayments sorts by most recent activity (transaction/update/create) first and defaults limit=500", async () => {
+  const origFindMany = prisma.payment.findMany;
+  let capturedTake = null;
+
+  prisma.payment.findMany = async (args) => {
+    capturedTake = args.take;
+    return [
+      {
+        id: "pay-newer-created-no-tx",
+        studentId: "stu-2",
+        feeType: "Class Fee",
+        totalAmount: 3000,
+        currency: "NPR",
+        status: "PENDING",
+        createdAt: new Date("2026-09-15T10:00:00.000Z"),
+        updatedAt: new Date("2026-09-15T10:00:00.000Z"),
+        student: { id: "stu-2", firstName: "Sunil", lastName: "Dhakal", email: null, phone: "9800000002" },
+        transactions: [],
+      },
+      {
+        id: "pay-older-created-recent-tx",
+        studentId: "stu-1",
+        feeType: "IELTS Test Booking",
+        totalAmount: 36000,
+        currency: "NPR",
+        status: "COMPLETED",
+        createdAt: new Date("2026-08-23T10:00:00.000Z"),
+        updatedAt: new Date("2026-10-20T12:00:00.000Z"),
+        student: { id: "stu-1", firstName: "Roshan", lastName: "Shah", email: null, phone: "9818185661" },
+        transactions: [
+          {
+            id: "tx-recent",
+            paymentId: "pay-older-created-recent-tx",
+            amount: 36000,
+            method: "CASH",
+            paidAt: new Date("2026-10-20T12:00:00.000Z"),
+            notes: "Recent test booking payment",
+          },
+        ],
+      },
+    ];
+  };
+
+  try {
+    const result = await paymentService.listPayments({}, { id: "sa-1", role: "SUPER_ADMIN" });
+    assert.equal(capturedTake, 1000);
+    assert.equal(result.items.length, 2);
+    assert.equal(result.items[0].id, "pay-older-created-recent-tx");
+    assert.equal(result.items[0].feeCategory, "IELTS Test Booking");
+    assert.equal(result.items[1].id, "pay-newer-created-no-tx");
+
+    // Verify updatePayment supports updating feeCategory -> feeType
+    const origPayFind = prisma.payment.findUnique;
+    const origTx = prisma.$transaction;
+    let updatedPayload = null;
+    const updatedRow = {
+      id: "pay-relabel",
+      studentId: "stu-1",
+      feeType: "IELTS Test Booking",
+      totalAmount: 36000,
+      status: "COMPLETED",
+      student: makeStudent("br-1", "c-1"),
+      transactions: [{ id: "tx-1", amount: 36000, method: "CASH", paidAt: new Date() }],
+    };
+    prisma.payment.findUnique = async () => updatedRow;
+    prisma.$transaction = async (cb) =>
+      cb({
+        $executeRaw: async () => {},
+        payment: {
+          findUnique: async () => updatedRow,
+          update: async ({ data }) => {
+            updatedPayload = data;
+            return updatedRow;
+          },
+        },
+        transaction: { findMany: async () => updatedRow.transactions, update: async () => ({}) },
+      });
+
+    try {
+      await paymentService.updatePayment(
+        { id: "pay-relabel", feeCategory: "IELTS Test Booking", totalAmount: 36000 },
+        { id: "fd-1", role: "FRONT_DESK", branchId: "br-1" }
+      );
+      assert.equal(updatedPayload.feeType, "IELTS Test Booking");
+    } finally {
+      prisma.payment.findUnique = origPayFind;
+      prisma.$transaction = origTx;
+    }
+  } finally {
+    prisma.payment.findMany = origFindMany;
+  }
+});
+
+test("9. listMissingEnrolledStudents excludes duplicate phones that already paid, sorts newest first, and enforces RBAC", async () => {
+  const origStudentFindMany = prisma.student.findMany;
+  let callIndex = 0;
+
+  prisma.student.findMany = async () => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      return [
+        {
+          id: "stu-dup-phone",
+          firstName: "Pralad",
+          lastName: "Lama",
+          email: null,
+          phone: "9843546963",
+          currentStage: "ENROLLED",
+          createdAt: new Date("2026-07-11T10:00:00.000Z"),
+          enrollments: [{ enrolledAt: new Date("2026-07-11T10:00:00.000Z"), class: { id: "cl-1", name: "PTE Morning", courseType: "PTE" } }],
+        },
+        {
+          id: "stu-older-missing",
+          firstName: "Alina",
+          lastName: "Dama",
+          email: null,
+          phone: "9800000011",
+          currentStage: "ENROLLED",
+          createdAt: new Date("2026-09-27T10:00:00.000Z"),
+          enrollments: [{ enrolledAt: new Date("2026-09-27T10:00:00.000Z"), class: { id: "cl-2", name: "IELTS Morning", courseType: "IELTS" } }],
+        },
+        {
+          id: "stu-newest-missing",
+          firstName: "Aayusha",
+          lastName: "Shrestha",
+          email: null,
+          phone: "9800000022",
+          currentStage: "ENROLLED",
+          createdAt: new Date("2026-10-29T10:00:00.000Z"),
+          enrollments: [{ enrolledAt: new Date("2026-10-29T10:00:00.000Z"), class: { id: "cl-3", name: "PTE Day", courseType: "PTE" } }],
+        },
+      ];
+    }
+    return [{ phone: "+977-9843546963" }];
+  };
+
+  try {
+    const res = await paymentService.listMissingEnrolledStudents({ id: "fd-1", role: "FRONT_DESK", branchId: "br-1" });
+    assert.equal(res.length, 2);
+    assert.equal(res[0].studentName, "Aayusha Shrestha");
+    assert.equal(res[1].studentName, "Alina Dama");
+    assert.equal(res.some((s) => s.studentName === "Pralad Lama"), false);
+
+    await assert.rejects(
+      () => paymentService.listMissingEnrolledStudents({ id: "c-1", role: "COUNSELOR", branchId: "br-1" }),
+      (err) => err.statusCode === 403
+    );
+  } finally {
+    prisma.student.findMany = origStudentFindMany;
+  }
+});

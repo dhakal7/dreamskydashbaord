@@ -34,9 +34,22 @@ export interface ApiPaymentItem {
   updatedAt?: string
   dueDate?: string
   lastPaymentDate?: string
+  activityAt?: string
   lastReminderSentAt?: string
   notes?: string
   transactions?: ApiPaymentTransaction[]
+}
+
+export interface MissingEnrolledStudentItem {
+  studentId: string
+  studentName: string
+  studentEmail: string
+  studentPhone: string
+  currentStage: string
+  className: string | null
+  courseType: string | null
+  enrolledAt: string
+  createdAt: string
 }
 
 export interface CurrencyOutstandingSummary {
@@ -84,6 +97,18 @@ export const paymentApi = {
    */
   async list(params?: PaymentListParams): Promise<ApiPaymentItem[]> {
     const res = await api.get<any>('/payments', { params })
+    if (Array.isArray(res)) return res
+    if (res && Array.isArray(res.data)) return res.data
+    if (res && Array.isArray(res.items)) return res.items
+    return []
+  },
+
+  /**
+   * GET /payments/missing-enrolled
+   * Enrolled / EPT students who do not yet have any payment record.
+   */
+  async listMissingEnrolled(): Promise<MissingEnrolledStudentItem[]> {
+    const res = await api.get<any>('/payments/missing-enrolled')
     if (Array.isArray(res)) return res
     if (res && Array.isArray(res.data)) return res.data
     if (res && Array.isArray(res.items)) return res.items

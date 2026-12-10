@@ -62,6 +62,120 @@ const resolveStudentBranchId = (student) => {
   return null;
 };
 
+const normalizePhone10 = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+const toValidMs = (value) => {
+  if (!value) return 0;
+  const ms = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+const getPaymentActivityTimestamp = (payment) => {
+  if (!payment || typeof payment !== 'object') return 0;
+  const latestTxMs = Array.isArray(payment.transactions) && payment.transactions.length > 0
+    ? payment.transactions.reduce((max, tx) => Math.max(max, toValidMs(tx?.paidAt)), 0)
+    : 0;
+  return Math.max(
+    latestTxMs,
+    toValidMs(payment.updatedAt),
+    toValidMs(payment.createdAt)
+  );
+};
+
+const buildAuthorizedStudentWhere = (currentUser, action = 'list') => {
+  const studentWhere = { isActive: true };
+  if (!currentUser) return studentWhere;
+
+  const actorRole = currentUser.role;
+  const actorId = currentUser.userId || currentUser.id;
+
+  if (actorRole === 'SUPER_ADMIN') {
+    return studentWhere;
+  }
+
+  if (actorRole === 'FRONT_DESK') {
+    if (!isValidBranchId(currentUser.branchId)) {
+      throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, 'NO_BRANCH_CONTEXT');
+    }
+    const authorizedBranchId = currentUser.branchId.trim();
+    studentWhere.OR = [
+      { assignedCounselor: { branchId: authorizedBranchId } },
+      {
+        assignedCounselorId: null,
+        OR: [
+          { academicBackground: { equals: Prisma.AnyNull } },
+          { academicBackground: { path: ['branchId'], equals: authorizedBranchId } },
+          { academicBackground: { path: ['branchId'], equals: Prisma.AnyNull } },
+        ],
+      },
+    ];
+    return studentWhere;
+  }
+
+  if (actorRole === 'TEACHER') {
+    if (isValidBranchId(currentUser.branchId)) {
+      const authorizedBranchId = currentUser.branchId.trim();
+      studentWhere.OR = [
+        { assignedCounselor: { branchId: authorizedBranchId } },
+        {
+          assignedCounselorId: null,
+          OR: [
+            { academicBackground: { equals: Prisma.AnyNull } },
+            { academicBackground: { path: ['branchId'], equals: authorizedBranchId } },
+            { academicBackground: { path: ['branchId'], equals: Prisma.AnyNull } },
+          ],
+        },
+      ];
+    } else {
+      studentWhere.enrollments = { some: { class: { teacherId: actorId } } };
+    }
+    return studentWhere;
+  }
+
+  throw AppError.forbidden(`You are not authorized to ${action} payment records.`, 'FORBIDDEN');
+};
+
+const formatPaymentRecord = (p) => {
+  const transactions = Array.isArray(p.transactions) ? p.transactions : [];
+  const totalPaid = transactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const dueAmount = Math.max(0, p.totalAmount - totalPaid);
+
+  let computedStatus = 'UNPAID';
+  if (p.status === 'CANCELLED') {
+    computedStatus = 'CANCELLED';
+  } else if (totalPaid >= p.totalAmount && p.totalAmount > 0) {
+    computedStatus = 'FULL_PAID';
+  } else if (totalPaid > 0) {
+    computedStatus = 'DUE';
+  }
+
+  const activityMs = getPaymentActivityTimestamp(p);
+
+  return {
+    id: p.id,
+    studentId: p.studentId,
+    studentName: p.student ? `${p.student.firstName} ${p.student.lastName}` : 'Unknown Student',
+    studentEmail: p.student?.email || 'N/A',
+    studentPhone: p.student?.phone || 'N/A',
+    feeCategory: p.feeType,
+    totalAmount: p.totalAmount,
+    paidAmount: totalPaid,
+    dueAmount,
+    currency: p.currency ? p.currency.trim().toUpperCase() : null,
+    status: computedStatus,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+    notes: transactions[0]?.notes || '',
+    lastPaymentDate: transactions[0]?.paidAt || p.updatedAt || p.createdAt,
+    activityAt: activityMs > 0 ? new Date(activityMs).toISOString() : p.createdAt,
+    transactions,
+  };
+};
+
 class PaymentService {
   /**
    * Enforces role and branch-level authorization for payment records.
@@ -120,56 +234,12 @@ class PaymentService {
   }
 
   /**
-   * List all payments with student details and transaction history
+   * List all payments with student details and transaction history,
+   * sorted by most recent activity (latest transaction, update, or creation) first.
    */
-  async listPayments({ status, search, limit = 100, offset = 0 } = {}, currentUser = null) {
+  async listPayments({ status, search, limit = 500, offset = 0 } = {}, currentUser = null) {
     const where = {};
-    const studentWhere = { isActive: true };
-
-    if (currentUser) {
-      const actorRole = currentUser.role;
-      const actorId = currentUser.userId || currentUser.id;
-
-      if (actorRole === 'SUPER_ADMIN') {
-        // Full global access across branches
-      } else if (actorRole === 'FRONT_DESK') {
-        if (!isValidBranchId(currentUser.branchId)) {
-          throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, 'NO_BRANCH_CONTEXT');
-        }
-        const authorizedBranchId = currentUser.branchId.trim();
-        studentWhere.OR = [
-          { assignedCounselor: { branchId: authorizedBranchId } },
-          {
-            assignedCounselorId: null,
-            OR: [
-              { academicBackground: { equals: Prisma.AnyNull } },
-              { academicBackground: { path: ['branchId'], equals: authorizedBranchId } },
-              { academicBackground: { path: ['branchId'], equals: Prisma.AnyNull } },
-            ],
-          },
-        ];
-      } else if (actorRole === 'TEACHER') {
-        if (isValidBranchId(currentUser.branchId)) {
-          const authorizedBranchId = currentUser.branchId.trim();
-          studentWhere.OR = [
-            { assignedCounselor: { branchId: authorizedBranchId } },
-            {
-              assignedCounselorId: null,
-              OR: [
-                { academicBackground: { equals: Prisma.AnyNull } },
-                { academicBackground: { path: ['branchId'], equals: authorizedBranchId } },
-                { academicBackground: { path: ['branchId'], equals: Prisma.AnyNull } },
-              ],
-            },
-          ];
-        } else {
-          studentWhere.enrollments = { some: { class: { teacherId: actorId } } };
-        }
-      } else {
-        throw AppError.forbidden('You are not authorized to list payment records.', 'FORBIDDEN');
-      }
-    }
-
+    const studentWhere = buildAuthorizedStudentWhere(currentUser, 'list');
     where.student = studentWhere;
 
     if (search) {
@@ -177,141 +247,152 @@ class PaymentService {
         { student: { ...studentWhere, firstName: { contains: search, mode: 'insensitive' } } },
         { student: { ...studentWhere, lastName: { contains: search, mode: 'insensitive' } } },
         { student: { ...studentWhere, email: { contains: search, mode: 'insensitive' } } },
+        { student: { ...studentWhere, phone: { contains: search, mode: 'insensitive' } } },
         { feeType: { contains: search, mode: 'insensitive' } },
       ];
     }
 
-    if (status && status !== 'ALL') {
-      const allScopedItems = await prisma.payment.findMany({
-        where,
-        take: 1000,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          student: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true,
-            },
-          },
-          transactions: {
-            orderBy: { paidAt: 'desc' },
+    const pageLimit = Math.min(1000, Math.max(1, Number(limit) || 500));
+    const start = Math.max(0, Number(offset) || 0);
+
+    const allScopedItems = await prisma.payment.findMany({
+      where,
+      take: 1000,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        student: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
           },
         },
+        transactions: {
+          orderBy: { paidAt: 'desc' },
+        },
+      },
+    });
+
+    const sortedFormatted = allScopedItems
+      .map(formatPaymentRecord)
+      .sort((a, b) => {
+        const diff = toValidMs(b.activityAt) - toValidMs(a.activityAt);
+        if (diff !== 0) return diff;
+        return toValidMs(b.createdAt) - toValidMs(a.createdAt);
       });
 
-      const allFormatted = allScopedItems.map((p) => {
-        const totalPaid = p.transactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-        const dueAmount = Math.max(0, p.totalAmount - totalPaid);
+    const filtered = (status && status !== 'ALL')
+      ? sortedFormatted.filter((item) => {
+          if (status === 'OUTSTANDING' || status === 'UNSETTLED') {
+            return item.status === 'DUE' || item.status === 'UNPAID';
+          }
+          if (status.includes(',')) {
+            const statuses = status.split(',').map((s) => s.trim().toUpperCase());
+            return statuses.includes(item.status);
+          }
+          return item.status === status;
+        })
+      : sortedFormatted;
 
-        let computedStatus = 'UNPAID';
-        if (p.status === 'CANCELLED') {
-          computedStatus = 'CANCELLED';
-        } else if (totalPaid >= p.totalAmount && p.totalAmount > 0) {
-          computedStatus = 'FULL_PAID';
-        } else if (totalPaid > 0) {
-          computedStatus = 'DUE';
-        }
+    return {
+      items: filtered.slice(start, start + pageLimit),
+      total: filtered.length,
+    };
+  }
 
-        return {
-          id: p.id,
-          studentId: p.studentId,
-          studentName: p.student ? `${p.student.firstName} ${p.student.lastName}` : 'Unknown Student',
-          studentEmail: p.student?.email || 'N/A',
-          studentPhone: p.student?.phone || 'N/A',
-          feeCategory: p.feeType,
-          totalAmount: p.totalAmount,
-          paidAmount: totalPaid,
-          dueAmount: dueAmount,
-          currency: p.currency ? p.currency.trim().toUpperCase() : null,
-          status: computedStatus,
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt,
-          notes: p.transactions[0]?.notes || '',
-          lastPaymentDate: p.transactions[0]?.paidAt || p.createdAt,
-          transactions: p.transactions,
-        };
-      });
+  /**
+   * List active enrolled / EPT students who do not yet have any Payment record,
+   * excluding duplicate profiles whose normalized 10-digit phone already has a payment.
+   */
+  async listMissingEnrolledStudents(currentUser = null) {
+    const studentWhere = buildAuthorizedStudentWhere(currentUser, 'list');
 
-      const filtered = allFormatted.filter((item) => {
-        if (status === 'OUTSTANDING' || status === 'UNSETTLED') {
-          return item.status === 'DUE' || item.status === 'UNPAID';
-        }
-        if (status.includes(',')) {
-          const statuses = status.split(',').map((s) => s.trim().toUpperCase());
-          return statuses.includes(item.status);
-        }
-        return item.status === status;
-      });
-      const start = Math.max(0, Number(offset) || 0);
-      const pageLimit = Math.max(1, Number(limit) || 100);
-      return {
-        items: filtered.slice(start, start + pageLimit),
-        total: filtered.length,
-      };
-    }
-
-    const [items, total] = await Promise.all([
-      prisma.payment.findMany({
-        where,
-        take: Number(limit),
-        skip: Number(offset),
-        orderBy: { createdAt: 'desc' },
-        include: {
-          student: {
+    const [missingStudents, paidStudents] = await Promise.all([
+      prisma.student.findMany({
+        where: {
+          ...studentWhere,
+          payments: { none: {} },
+          OR: [
+            { enrollments: { some: {} } },
+            { currentStage: 'ENROLLED' },
+          ],
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+          currentStage: true,
+          createdAt: true,
+          enrollments: {
+            orderBy: { enrolledAt: 'desc' },
             select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true,
+              enrolledAt: true,
+              class: {
+                select: {
+                  id: true,
+                  name: true,
+                  courseType: true,
+                },
+              },
             },
-          },
-          transactions: {
-            orderBy: { paidAt: 'desc' },
           },
         },
       }),
-      prisma.payment.count({ where }),
+      prisma.student.findMany({
+        where: {
+          isActive: true,
+          payments: { some: {} },
+        },
+        select: {
+          phone: true,
+        },
+      }),
     ]);
 
-    // Compute fee stats & mapped status from authoritative Transaction rows
-    const formatted = items.map((p) => {
-      const totalPaid = p.transactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-      const dueAmount = Math.max(0, p.totalAmount - totalPaid);
+    const paidPhones = new Set(
+      (paidStudents || [])
+        .map((s) => normalizePhone10(s.phone))
+        .filter(Boolean)
+    );
 
-      let computedStatus = 'UNPAID';
-      if (p.status === 'CANCELLED') {
-        computedStatus = 'CANCELLED';
-      } else if (totalPaid >= p.totalAmount && p.totalAmount > 0) {
-        computedStatus = 'FULL_PAID';
-      } else if (totalPaid > 0) {
-        computedStatus = 'DUE';
-      }
+    const mapped = (missingStudents || [])
+      .filter((s) => {
+        const normPhone = normalizePhone10(s.phone);
+        return !normPhone || !paidPhones.has(normPhone);
+      })
+      .map((s) => {
+        const latestEnrollment = Array.isArray(s.enrollments) && s.enrollments.length > 0 ? s.enrollments[0] : null;
+        return {
+          studentId: s.id,
+          studentName: `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Unknown Student',
+          studentEmail: s.email || 'N/A',
+          studentPhone: s.phone || 'N/A',
+          currentStage: s.currentStage,
+          className: latestEnrollment?.class?.name || null,
+          courseType: latestEnrollment?.class?.courseType || null,
+          enrolledAt: latestEnrollment?.enrolledAt || s.createdAt,
+          createdAt: s.createdAt,
+        };
+      })
+      .sort((a, b) => {
+        const diff = toValidMs(b.enrolledAt) - toValidMs(a.enrolledAt);
+        if (diff !== 0) return diff;
+        return toValidMs(b.createdAt) - toValidMs(a.createdAt);
+      });
 
-      return {
-        id: p.id,
-        studentId: p.studentId,
-        studentName: p.student ? `${p.student.firstName} ${p.student.lastName}` : 'Unknown Student',
-        studentEmail: p.student?.email || 'N/A',
-        studentPhone: p.student?.phone || 'N/A',
-        feeCategory: p.feeType,
-        totalAmount: p.totalAmount,
-        paidAmount: totalPaid,
-        dueAmount: dueAmount,
-        currency: p.currency ? p.currency.trim().toUpperCase() : null,
-        status: computedStatus,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-        notes: p.transactions[0]?.notes || '',
-        lastPaymentDate: p.transactions[0]?.paidAt || p.createdAt,
-        transactions: p.transactions,
-      };
+    // Deduplicate by normalized 10-digit phone (keep newest entry)
+    const seenPhones = new Set();
+    return mapped.filter((item) => {
+      const normPhone = normalizePhone10(item.studentPhone);
+      if (!normPhone) return true;
+      if (seenPhones.has(normPhone)) return false;
+      seenPhones.add(normPhone);
+      return true;
     });
-
-    return { items: formatted, total };
   }
 
   /**
@@ -541,7 +622,7 @@ class PaymentService {
    * Note: Payment model does not have a `notes` or `paidAmount` column; paid amounts
    * and notes are persisted exclusively on child Transaction records.
    */
-  async updatePayment({ id, totalAmount, paidAmount, status, notes }, currentUser = null) {
+  async updatePayment({ id, feeCategory, totalAmount, paidAmount, status, notes }, currentUser = null) {
     const payment = await prisma.payment.findUnique({
       where: { id },
       include: {
@@ -630,6 +711,9 @@ class PaymentService {
       const finalPaid = allTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
       const updateData = {};
+      if (typeof feeCategory === 'string' && feeCategory.trim()) {
+        updateData.feeType = feeCategory.trim();
+      }
       if (totalAmount !== undefined) updateData.totalAmount = effectiveTotal;
 
       if (status === 'CANCELLED') {

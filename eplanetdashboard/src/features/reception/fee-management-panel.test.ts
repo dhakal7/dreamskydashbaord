@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { groupFeesByStudent, type GroupableFeeRecord } from './lib/fee-grouping'
 
 const panelPath = path.resolve(__dirname, 'components/fee-management-panel.tsx')
 const panelSource = fs.readFileSync(panelPath, 'utf8')
@@ -49,5 +50,72 @@ describe('Phase 4.10.8 Front Desk Fee Management Panel', () => {
     expect(panelSource).toContain('value="Cheque"')
     expect(panelSource).toContain("queryClient.invalidateQueries({ queryKey: paymentKeys.all })")
     expect(panelSource).toContain("queryClient.invalidateQueries({ queryKey: ['dashboard'] })")
+    expect(panelSource).toContain('IELTS Test Booking')
+    expect(panelSource).toContain('PTE Test Booking')
+    expect(panelSource).toContain('Missing Fee Records')
+  })
+
+  it('groups multiple fees for the same student (e.g. Class Fee + IELTS Test Booking) into one card sorted by newest activity', () => {
+    const records: GroupableFeeRecord[] = [
+      {
+        id: 'pay-roshan-class',
+        studentId: 'stu-roshan',
+        studentName: 'Roshan Shah',
+        studentEmail: 'roshan@example.com',
+        studentPhone: '9818185661',
+        feeCategory: 'Class Fee',
+        totalAmount: 2500,
+        paidAmount: 2500,
+        dueAmount: 0,
+        currency: 'NPR',
+        status: 'FULL_PAID',
+        createdAt: '2026-09-10T06:00:00.000Z',
+        activityAt: '2026-09-10T06:00:00.000Z',
+        source: 'database',
+      },
+      {
+        id: 'pay-roshan-booking',
+        studentId: 'stu-roshan',
+        studentName: 'Roshan Shah',
+        studentEmail: 'roshan@example.com',
+        studentPhone: '9818185661',
+        feeCategory: 'IELTS Test Booking',
+        totalAmount: 36000,
+        paidAmount: 36000,
+        dueAmount: 0,
+        currency: 'NPR',
+        status: 'FULL_PAID',
+        createdAt: '2026-09-16T06:00:00.000Z',
+        activityAt: '2026-09-16T06:00:00.000Z',
+        source: 'database',
+      },
+      {
+        id: 'pay-ankit',
+        studentId: 'stu-ankit',
+        studentName: 'Ankit Shrestha',
+        studentEmail: 'ankit@example.com',
+        studentPhone: '9802344469',
+        feeCategory: 'Class Fee',
+        totalAmount: 2999,
+        paidAmount: 2999,
+        dueAmount: 0,
+        currency: 'NPR',
+        status: 'FULL_PAID',
+        createdAt: '2026-10-16T06:00:00.000Z',
+        activityAt: '2026-10-16T06:00:00.000Z',
+        source: 'database',
+      },
+    ]
+
+    const groups = groupFeesByStudent(records)
+    expect(groups).toHaveLength(2)
+    expect(groups[0].studentId).toBe('stu-ankit')
+    expect(groups[1].studentId).toBe('stu-roshan')
+    expect(groups[1].records).toHaveLength(2)
+    expect(groups[1].totalAmount).toBe(38500)
+    expect(groups[1].paidAmount).toBe(38500)
+    expect(groups[1].dueAmount).toBe(0)
+    expect(groups[1].feeCategories).toEqual(['IELTS Test Booking', 'Class Fee'])
+    expect(groups[1].overallStatus).toBe('FULL_PAID')
   })
 })
