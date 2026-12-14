@@ -18,9 +18,15 @@ import { getCounselorScopeId } from '@/lib/data-visibility'
 import { isMockMode } from '@/lib/api-client'
 import dayjs from 'dayjs'
 
-export function CounselorDashboard() {
+export function CounselorDashboard({
+  counselorId: counselorIdProp,
+  counselorName: counselorNameProp,
+}: {
+  counselorId?: string
+  counselorName?: string
+} = {}) {
   const currentUser = useAuthStore((s) => s.currentUser)
-  const counselorScopeId = getCounselorScopeId(currentUser) ?? currentUser.linkedId
+  const counselorScopeId = counselorIdProp || getCounselorScopeId(currentUser) || currentUser.linkedId
   const {
     data,
     isLoading: isDashboardLoading,
@@ -28,14 +34,14 @@ export function CounselorDashboard() {
     isError: isDashboardError,
     error: dashboardError,
     refetch: refetchDashboard,
-  } = useCounselorDashboard(counselorScopeId)
+  } = useCounselorDashboard(counselorScopeId, counselorNameProp)
   const dashboard = data ?? ZERO_COUNSELOR
 
   const {
     leads: liveLeads,
     refetch: refetchLeads,
     isFetching: isLeadsFetching,
-  } = useLiveLeads({ enabled: !isMockMode() })
+  } = useLiveLeads({ enabled: !isMockMode(), counselorId: counselorScopeId || undefined })
   const {
     data: apptsData,
     refetch: refetchAppts,
@@ -96,7 +102,7 @@ export function CounselorDashboard() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={`Welcome back, ${dashboard.counselor?.name.split(' ')[0] ?? 'Counselor'}`}
+        title={counselorNameProp ? `${counselorNameProp} — Counselor Dashboard` : `Welcome back, ${dashboard.counselor?.name.split(' ')[0] ?? 'Counselor'}`}
         description="Your assigned students, pipeline, and follow-ups."
         actions={
           <>
@@ -164,7 +170,7 @@ export function CounselorDashboard() {
         </div>
       </Card>
 
-      <TodaysActionQueuePanel />
+      <TodaysActionQueuePanel counselorId={counselorIdProp} />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">

@@ -257,6 +257,21 @@ const createAppointment = async (data, currentUser = null) => {
         console.error("[Appointment] Failed to initialize appointment reminders:", err.message);
     });
 
+    const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+    if (actorId && prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        const studentName = [appointment.student?.firstName, appointment.student?.lastName].filter(Boolean).join(" ").trim() || "Student";
+        prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Appointment",
+                entityId: appointment.id,
+                field: "appointment_scheduled",
+                oldValue: appointment.counselorId || null,
+                newValue: `${appointment.type} — ${studentName}`,
+            },
+        }).catch(() => {});
+    }
+
     return appointment;
 };
 
@@ -490,6 +505,21 @@ const updateAppointment = async (id, data, currentUser = null) => {
         }
     }
 
+    const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+    if (actorId && prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        const studentName = [existing.student?.firstName, existing.student?.lastName].filter(Boolean).join(" ").trim() || "Student";
+        prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Appointment",
+                entityId: id,
+                field: "appointment_updated",
+                oldValue: existing.status,
+                newValue: `${existing.type} — ${studentName}`,
+            },
+        }).catch(() => {});
+    }
+
     return updated;
 };
 
@@ -572,6 +602,21 @@ const changeStatus = async (id, { status, outcome }, currentUser = null) => {
                 datetime: existing.datetime,
             }).catch(() => {});
         }
+    }
+
+    const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+    if (actorId && prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        const studentName = [existing.student?.firstName, existing.student?.lastName].filter(Boolean).join(" ").trim() || "Student";
+        prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Appointment",
+                entityId: id,
+                field: "appointment_updated",
+                oldValue: existing.status,
+                newValue: `${status} (${existing.type} — ${studentName})`,
+            },
+        }).catch(() => {});
     }
 
     return updated;

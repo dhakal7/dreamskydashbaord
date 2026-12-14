@@ -34,6 +34,7 @@ const isValidEmail = (email) => {
     if (!EMAIL_REGEX.test(trimmed)) return false;
     if (
         trimmed.includes("@no-email") ||
+        trimmed.endsWith(".internal") ||
         trimmed.endsWith("@example.com") ||
         trimmed.endsWith("@test.com") ||
         trimmed.endsWith("@placeholder.com")
@@ -236,6 +237,73 @@ const sendNotificationEmail = ({ to, subject, body }) =>
         html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:12px"><p style="color:#374151;font-size:15px;line-height:1.6">${body.replace(/\n/g, "<br/>")}</p></div>`,
     });
 
+const sendStaffTaskReminderEmail = ({
+    to,
+    staffName,
+    roleLabel = "Staff Member",
+    slotLabel = "Daily Check",
+    dateStr = "",
+    pendingSummary = [],
+    highlights = [],
+    crmUrl = process.env.FRONTEND_URL || "https://dreamskyeducation.com",
+}) => {
+    const summaryList = Array.isArray(pendingSummary) ? pendingSummary : [];
+    const highlightList = Array.isArray(highlights) ? highlights : [];
+    const headerTitle = `Action Needed: Pending CRM Work (${slotLabel} · ${dateStr || "Today"})`;
+    const subject = `DreamSky CRM Reminder (${slotLabel}) — Pending Tasks Waiting`;
+
+    const summaryText = summaryList.map((s) => `- ${s.label}: ${s.value}`).join("\n");
+    const highlightsText = highlightList.length > 0
+        ? `\nTop items needing your attention:\n${highlightList.map((h, i) => `${i + 1}. ${h}`).join("\n")}\n`
+        : "";
+    const text = `Hi ${staffName} (${roleLabel}),\n\nYou have pending items waiting in your DreamSky CRM dashboard with no activity logged yet today (${dateStr || "today"}).\n\nSummary:\n${summaryText}${highlightsText}\nOpen DreamSky CRM to take action: ${crmUrl}\n\nDreamSky Education Consultancy`;
+
+    const summaryRowsHtml = summaryList
+        .map(
+            (s, idx) => `
+      <tr style="background:${idx % 2 === 0 ? "#f9fafb" : "#ffffff"}">
+        <td style="padding:10px 14px;border:1px solid #e5e7eb;color:#4b5563;font-size:13px">${s.label}</td>
+        <td style="padding:10px 14px;border:1px solid #e5e7eb;color:#111827;font-weight:700;font-size:14px;text-align:right">${s.value}</td>
+      </tr>`
+        )
+        .join("");
+
+    const highlightsHtml = highlightList.length > 0
+        ? `<div style="margin:18px 0">
+            <p style="margin:0 0 8px 0;font-size:13px;font-weight:700;color:#111827">Priority items in your dashboard:</p>
+            <ul style="margin:0;padding-left:18px;color:#374151;font-size:13px;line-height:1.6">
+              ${highlightList.map((h) => `<li>${h}</li>`).join("")}
+            </ul>
+          </div>`
+        : "";
+
+    const html = `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:580px;margin:0 auto;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">
+  <div style="background:#1d4ed8;padding:20px 26px">
+    <h2 style="color:#ffffff;margin:0;font-size:18px">DreamSky Education Consultancy</h2>
+    <p style="color:#dbeafe;margin:4px 0 0 0;font-size:12px">${headerTitle}</p>
+  </div>
+  <div style="padding:24px 26px">
+    <p style="font-size:15px;color:#111827;margin-top:0">Hello <strong>${staffName}</strong>,</p>
+    <p style="font-size:14px;color:#374151;line-height:1.6">
+      Our daily tracker noticed you haven't logged tasks in the CRM yet today as <strong>${roleLabel}</strong>, and you currently have pending items waiting in your dashboard:
+    </p>
+    <table style="width:100%;border-collapse:collapse;margin:16px 0">
+      ${summaryRowsHtml}
+    </table>
+    ${highlightsHtml}
+    <div style="margin:22px 0 8px 0">
+      <a href="${crmUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600;font-size:14px">Open DreamSky CRM</a>
+    </div>
+    <p style="font-size:12px;color:#6b7280;margin-top:20px">
+      Automated reminders pause automatically for the rest of the day once you log your CRM work.
+    </p>
+  </div>
+</div>`;
+
+    return sendMail({ to, subject, text, html });
+};
+
 const getEmailTransportConfig = () => ({
     connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT || 5000),
     greetingTimeout: Number(process.env.SMTP_GREETING_TIMEOUT || 5000),
@@ -248,6 +316,7 @@ module.exports = {
     sendStaffInvitationEmail,
     sendEventNotificationEmail,
     sendNotificationEmail,
+    sendStaffTaskReminderEmail,
     sendFeeDueEmail,
     isValidEmail,
     isConfigured,

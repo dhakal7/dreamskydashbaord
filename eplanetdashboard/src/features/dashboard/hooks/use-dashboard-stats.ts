@@ -233,7 +233,7 @@ const ZERO_COUNSELOR: CounselorDashboardData = {
 
 export { ZERO_COUNSELOR }
 
-export function useCounselorDashboard(linkedId: string) {
+export function useCounselorDashboard(linkedId: string, counselorNameOverride?: string) {
   const currentUser = useAuthStore((s) => s.currentUser)
 
   return useQuery<CounselorDashboardData>({
@@ -264,7 +264,7 @@ export function useCounselorDashboard(linkedId: string) {
 
       return {
         counselor: {
-          name: currentUser.name,
+          name: counselorNameOverride || currentUser.name,
           conversionRate: totalStudents > 0 ? Math.round((converted / totalStudents) * 100) : 0,
           studentsHandled: totalStudents,
         },

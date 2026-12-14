@@ -19,9 +19,12 @@ import {
   Download,
   ExternalLink,
   Loader2,
+  Mail,
+  MailCheck,
   PhoneCall,
   RefreshCw,
   Search,
+  Send,
   UserCheck,
   UserPlus,
   UserX,
@@ -60,6 +63,7 @@ import {
   type StaffDailyWorkResponse,
   type StaffPerformanceMember,
   type StaffPerformanceResponse,
+  type StaffReminderOverviewResponse,
 } from '@/api/dashboard-api'
 import {
   Dialog,
@@ -71,6 +75,7 @@ import {
 } from '@/components/ui/dialog'
 import { notificationKeys } from '@/hooks/use-notifications'
 import { useCounselors } from '@/hooks/use-counselors'
+import { useAuthStore } from '@/store/auth-store'
 import { studentApi } from '@/api/student-api'
 import { studentKeys } from '@/hooks/use-students'
 import { exportCsv } from '@/lib/export'
@@ -115,7 +120,28 @@ function getDailyStatusBadge(status: StaffDailyWorkMember['status']) {
   if (status === 'NEEDS_ATTENTION') {
     return <Badge variant="warning" dot>Needs Attention</Badge>
   }
+  if (status === 'ONLINE_NO_TASKS') {
+    return <Badge variant="info" dot>Online (No Tasks Yet)</Badge>
+  }
   return <Badge variant="danger" dot>No Activity</Badge>
+}
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function getReminderEmailStatusBadge(status: string) {
+  if (status === 'SENT') {
+    return <Badge variant="success">Sent</Badge>
+  }
+  if (status === 'SKIPPED_INVALID_EMAIL') {
+    return <Badge variant="warning">No Real Email</Badge>
+  }
+  if (status === 'SKIPPED_SMTP_NOT_CONFIGURED') {
+    return <Badge variant="secondary">SMTP Off</Badge>
+  }
+  if (status === 'FAILED') {
+    return <Badge variant="danger">Failed</Badge>
+  }
+  return <Badge variant="outline">{status}</Badge>
 }
 
 function getOverdueTaskTypeLabel(type: string) {
@@ -138,11 +164,16 @@ function getOverdueTaskTypeLabel(type: string) {
 export default function StaffMonitoringPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const isSuperAdmin = currentUser.role === 'super_admin'
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTabParam = searchParams.get('tab')
   const activeTab =
-    activeTabParam === 'alerts' || activeTabParam === 'performance' || activeTabParam === 'daily'
+    activeTabParam === 'alerts' ||
+    activeTabParam === 'performance' ||
+    activeTabParam === 'daily' ||
+    activeTabParam === 'reminders'
       ? activeTabParam
       : 'daily'
 
@@ -233,6 +264,38 @@ export default function StaffMonitoringPage() {
     refetchInterval: 30_000,
   })
 
+  const remindersQuery = useQuery<StaffReminderOverviewResponse>({
+    queryKey: ['dashboard', 'staff-reminders'],
+    queryFn: () => dashboardApi.getStaffReminders(),
+  })
+
+  const toggleReminderMutation = useMutation({
+    mutationFn: (enabled: boolean) => dashboardApi.updateStaffReminderConfig({ enabled }),
+    onSuccess: (cfg) => {
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'staff-reminders'] })
+      toast.success(`Automatic staff reminders ${cfg.enabled ? 'enabled' : 'paused'}`)
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to update auto-reminder setting')
+    },
+  })
+
+  const sendRemindersNowMutation = useMutation({
+    mutationFn: () => dashboardApi.triggerStaffRemindersNow(),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'staff-reminders'] })
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all })
+      if (res.remindedCount > 0) {
+        toast.success(`Sent ${res.remindedCount} reminder(s) (${res.emailsSent} email(s) delivered)`)
+      } else {
+        toast.info('All targeted staff already logged work today or have zero pending items')
+      }
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to send staff reminders')
+    },
+  })
+
   const scanAlertsMutation = useMutation({
     mutationFn: () => dashboardApi.scanOverdueAlerts(),
     onSuccess: (res) => {
@@ -254,11 +317,12 @@ export default function StaffMonitoringPage() {
       dailyQuery.refetch(),
       performanceQuery.refetch(),
       monitoringQuery.refetch(),
+      remindersQuery.refetch(),
     ])
   }
 
   const isAnyFetching =
-    dailyQuery.isFetching || performanceQuery.isFetching || monitoringQuery.isFetching
+    dailyQuery.isFetching || performanceQuery.isFetching || monitoringQuery.isFetching || remindersQuery.isFetching
 
   const filteredDailyStaff = useMemo(() => {
     const list = dailyQuery.data?.staff || []
@@ -454,6 +518,19 @@ export default function StaffMonitoringPage() {
               </Badge>
             )}
           </TabsTrigger>
+          <TabsTrigger value="reminders" className="gap-1.5">
+            <Mail className="size-3.5" />
+            Auto Reminders
+            {remindersQuery.data?.config.enabled ? (
+              <Badge variant="success" className="ml-1 px-1.5 py-0 text-[10px]">
+                ON
+              </Badge>
+            ) : remindersQuery.data ? (
+              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                OFF
+              </Badge>
+            ) : null}
+          </TabsTrigger>
         </TabsList>
 
         {/* ══════════════════════════════════════════════════════════════════
@@ -580,6 +657,7 @@ export default function StaffMonitoringPage() {
                     <SelectItem value="ALL">All Statuses</SelectItem>
                     <SelectItem value="ACTIVE">Active</SelectItem>
                     <SelectItem value="NEEDS_ATTENTION">Needs Attention</SelectItem>
+                    <SelectItem value="ONLINE_NO_TASKS">Online (No Tasks Yet)</SelectItem>
                     <SelectItem value="NO_ACTIVITY">No Activity</SelectItem>
                   </SelectContent>
                 </Select>
@@ -639,7 +717,7 @@ export default function StaffMonitoringPage() {
                                 )}
                                 <div className="min-w-0">
                                   <p className="font-semibold text-foreground truncate">{member.name}</p>
-                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                     <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                                       {ROLE_LABELS[member.role] || member.role}
                                     </Badge>
@@ -647,6 +725,11 @@ export default function StaffMonitoringPage() {
                                       <span className="text-[10px] text-muted-foreground truncate">
                                         {member.branchName}
                                       </span>
+                                    )}
+                                    {member.hasValidEmail === false && (
+                                      <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                                        No Real Email
+                                      </Badge>
                                     )}
                                   </div>
                                 </div>
@@ -1150,6 +1233,199 @@ export default function StaffMonitoringPage() {
               </div>
             )}
           </Card>
+        </TabsContent>
+        {/* ══════════════════════════════════════════════════════════════════
+            TAB 4: AUTO REMINDER CONTROLS & DELIVERY LOG
+           ══════════════════════════════════════════════════════════════════ */}
+        <TabsContent value="reminders" className="space-y-4">
+          {(() => {
+            const rem = remindersQuery.data
+            const invalidStaff = rem?.staffEmailHealth.invalidStaff || []
+            const workingDayLabels = (rem?.config.workingDays || [0, 1, 2, 3, 4, 5])
+              .map((d) => WEEKDAY_NAMES[d] || d)
+              .join(', ')
+
+            return (
+              <>
+                <Card className="p-4">
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <MailCheck className="size-4 text-primary" />
+                        <h3 className="text-sm font-semibold text-foreground">
+                          Automatic Staff Task Reminder Engine
+                        </h3>
+                        <Badge variant={rem?.config.enabled ? 'success' : 'secondary'}>
+                          {rem?.config.enabled ? 'Automatic ON' : 'Paused'}
+                        </Badge>
+                        <Badge variant={rem?.smtpConfigured ? 'info' : 'warning'}>
+                          {rem?.smtpConfigured ? 'SMTP Ready' : 'SMTP Not Configured'}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Runs automatically at{' '}
+                        <span className="font-semibold text-foreground">
+                          {(rem?.config.slotsNpt || ['11:00', '14:30', '17:30']).join(', ')} NPT
+                        </span>{' '}
+                        ({workingDayLabels}). Emails any Counselor, Front Desk Officer, EPT Teacher, or Branch Admin who
+                        has <span className="font-semibold text-foreground">0 actions logged today</span> AND still has
+                        pending work — pausing automatically for the rest of the day once they log CRM tasks.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-muted-foreground">
+                        <span>
+                          Today Sent:{' '}
+                          <strong className="text-foreground">{rem?.todayStats.remindersSentToday ?? 0}</strong>{' '}
+                          ({rem?.todayStats.emailsSentToday ?? 0} emails)
+                        </span>
+                        <span>
+                          Current NPT Slot:{' '}
+                          <strong className="text-foreground">{rem?.activeSlotNow || 'Before first slot / Off day'}</strong>
+                        </span>
+                        <span>
+                          Valid Emails:{' '}
+                          <strong className="text-foreground">
+                            {rem ? `${rem.staffEmailHealth.validCount} / ${rem.staffEmailHealth.total}` : '—'}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {isSuperAdmin && rem && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={rem.config.enabled ? 'outline' : 'default'}
+                          disabled={toggleReminderMutation.isPending}
+                          onClick={() => toggleReminderMutation.mutate(!rem.config.enabled)}
+                          className="h-8 text-xs gap-1.5"
+                        >
+                          {toggleReminderMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
+                          {rem.config.enabled ? 'Pause Auto Reminders' : 'Enable Auto Reminders'}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={sendRemindersNowMutation.isPending}
+                        onClick={() => sendRemindersNowMutation.mutate()}
+                        className="h-8 text-xs gap-1.5"
+                      >
+                        {sendRemindersNowMutation.isPending ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Send className="size-3.5" />
+                        )}
+                        Send Pending Reminders Now
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+
+                {invalidStaff.length > 0 && (
+                  <Card className="p-3.5 border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/25">
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="size-4 shrink-0" />
+                          <span>
+                            {invalidStaff.length} staff member(s) do not have a deliverable real email address yet
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {invalidStaff.map((u) => (
+                            <Badge key={u.id} variant="outline" className="text-[10px] bg-background">
+                              {u.name} ({u.email})
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs shrink-0"
+                        onClick={() => navigate('/users')}
+                      >
+                        Update in Users
+                      </Button>
+                    </div>
+                  </Card>
+                )}
+
+                <Card className="p-4">
+                  <div className="flex items-center justify-between pb-3 border-b">
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">Reminder Delivery Log</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Recent automatic and manual reminders sent to staff with pending CRM work.
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="text-[11px]">
+                      {rem?.recentLogs.length ?? 0} entries
+                    </Badge>
+                  </div>
+
+                  {remindersQuery.isLoading ? (
+                    <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
+                      <Loader2 className="mr-2 size-4 animate-spin" /> Loading reminder logs...
+                    </div>
+                  ) : !rem || rem.recentLogs.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-muted-foreground">
+                      No staff reminders dispatched yet. Click &ldquo;Send Pending Reminders Now&rdquo; to run a check immediately.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto pt-2">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b text-[11px] uppercase tracking-wider text-muted-foreground">
+                            <th className="py-2 pr-3 font-medium">Time</th>
+                            <th className="px-2 py-2 font-medium">Staff Member</th>
+                            <th className="px-2 py-2 font-medium">Role</th>
+                            <th className="px-2 py-2 font-medium">Slot</th>
+                            <th className="px-2 py-2 font-medium">Pending Summary</th>
+                            <th className="pl-2 py-2 font-medium text-right">Email Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {rem.recentLogs.map((log) => (
+                            <tr key={log.id} className="hover:bg-secondary/30">
+                              <td className="py-2.5 pr-3 whitespace-nowrap text-muted-foreground">
+                                {dayjs(log.createdAt).format('MMM D, h:mm A')}
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <p className="font-semibold text-foreground">{log.staffName}</p>
+                                <p className="text-[10px] text-muted-foreground">{log.email}</p>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                                  {ROLE_LABELS[log.role] || log.role}
+                                </Badge>
+                              </td>
+                              <td className="px-2 py-2.5 whitespace-nowrap">
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                  {log.slotLabel === 'MANUAL' ? 'Manual' : `${log.slotLabel} NPT`}
+                                </Badge>
+                              </td>
+                              <td className="px-2 py-2.5 text-muted-foreground max-w-sm">
+                                <p className="truncate">{log.summaryText || `${log.totalPendingItems} pending items`}</p>
+                                {log.emailError && (
+                                  <p className="text-[10px] text-rose-500 truncate">{log.emailError}</p>
+                                )}
+                              </td>
+                              <td className="pl-2 py-2.5 text-right whitespace-nowrap">
+                                {getReminderEmailStatusBadge(log.emailDeliveryStatus)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              </>
+            )
+          })()}
         </TabsContent>
       </Tabs>
 

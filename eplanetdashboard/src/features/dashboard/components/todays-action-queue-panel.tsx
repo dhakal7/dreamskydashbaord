@@ -55,15 +55,15 @@ function getItemBadge(item: ActionQueueItem) {
   }
 }
 
-export function TodaysActionQueuePanel() {
+export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string } = {}) {
   const queryClient = useQueryClient()
   const isMock = isMockMode()
   const [filter, setFilter] = useState<QueueFilter>('ALL')
   const [followUpStudentId, setFollowUpStudentId] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useQuery<ActionQueueResponse>({
-    queryKey: ['dashboard', 'action-queue'],
-    queryFn: () => dashboardApi.getActionQueue(),
+    queryKey: ['dashboard', 'action-queue', counselorId || 'self'],
+    queryFn: () => dashboardApi.getActionQueue(counselorId),
     enabled: !isMock,
     refetchInterval: 45_000,
   })

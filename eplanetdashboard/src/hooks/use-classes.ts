@@ -17,20 +17,20 @@ export const classKeys = {
   studentEnrollments: (studentId: string) => [...classKeys.all, 'student-enrollments', studentId] as const,
 }
 
-export function useClasses(params: ClassListParams = {}) {
+export function useClasses(params: ClassListParams = {}, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: classKeys.list(params),
     queryFn: () => classApi.list(params),
-    enabled: !isMockMode(),
+    enabled: !isMockMode() && (options?.enabled ?? true),
   })
 }
 
 /** useMyClasses — for TEACHER role, fetches GET /classes/teacher/me */
-export function useMyClasses() {
+export function useMyClasses(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: classKeys.myClasses(),
     queryFn: () => classApi.getMyClasses(),
-    enabled: !isMockMode(),
+    enabled: !isMockMode() && (options?.enabled ?? true),
   })
 }
 

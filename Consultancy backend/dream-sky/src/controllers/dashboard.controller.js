@@ -2,6 +2,7 @@ const prisma = require("../prisma");
 const { sendSuccess } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
 const staffMonitoringService = require("../services/staff-monitoring.service");
+const staffReminderService = require("../services/staff-reminder.service");
 
 function isValidBranchId(value) {
     return typeof value === "string" && value.trim().length > 0;
@@ -393,7 +394,9 @@ const triggerOverdueAlertScan = async (req, res, next) => {
 
 const getActionQueue = async (req, res, next) => {
     try {
-        const data = await staffMonitoringService.getMyActionQueue(req.user);
+        const data = await staffMonitoringService.getMyActionQueue(req.user, {
+            counselorId: req.query?.counselorId || null,
+        });
         sendSuccess(res, { data });
     } catch (err) {
         if (typeof next === "function") return next(err);
@@ -414,6 +417,62 @@ const nudgeStaffForTask = async (req, res, next) => {
     }
 };
 
+const getStaffReminders = async (req, res, next) => {
+    try {
+        const data = await staffReminderService.getStaffReminderOverview(req.user, {
+            branchId: req.query?.branchId || null,
+        });
+        sendSuccess(res, { data });
+    } catch (err) {
+        if (typeof next === "function") return next(err);
+        throw err;
+    }
+};
+
+const updateStaffReminderConfig = async (req, res, next) => {
+    try {
+        const data = await staffReminderService.updateReminderConfig(req.user, req.body || {});
+        sendSuccess(res, {
+            message: `Auto-reminder schedule ${data.enabled ? "enabled" : "paused"}.`,
+            data,
+        });
+    } catch (err) {
+        if (typeof next === "function") return next(err);
+        throw err;
+    }
+};
+
+const sendStaffRemindersNow = async (req, res, next) => {
+    try {
+        const currentUser = req.user;
+        if (!currentUser) throw AppError.unauthorized("Authentication required.", "UNAUTHORIZED");
+        if (currentUser.role !== "SUPER_ADMIN" && currentUser.role !== "BRANCH_ADMIN") {
+            throw AppError.forbidden("Only administrators can trigger staff reminders.", "FORBIDDEN");
+        }
+        const branchId =
+            currentUser.role === "BRANCH_ADMIN"
+                ? currentUser.branchId
+                : req.body?.branchId || null;
+
+        const data = await staffReminderService.runScheduledStaffReminders({
+            trigger: "MANUAL",
+            force: true,
+            branchId,
+            targetStaffId: req.body?.staffUserId || null,
+        });
+        sendSuccess(res, {
+            message:
+                data.remindedCount > 0
+                    ? `Processed ${data.remindedCount} reminder(s) (${data.emailsSent} email(s) sent).`
+                    : "All targeted staff are either active today or have zero pending work.",
+            data,
+        });
+    } catch (err) {
+        if (typeof next === "function") return next(err);
+        throw err;
+    }
+};
+
 module.exports = {
     getSummary,
     getCounselorSummary,
@@ -423,4 +482,7 @@ module.exports = {
     triggerOverdueAlertScan,
     getActionQueue,
     nudgeStaffForTask,
+    getStaffReminders,
+    updateStaffReminderConfig,
+    sendStaffRemindersNow,
 };

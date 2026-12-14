@@ -610,6 +610,24 @@ async function enrollStudent(classId, studentId, currentUser = null) {
         data: { classId, studentId },
       });
 
+      const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+      if (actorId && tx.auditLog && typeof tx.auditLog.create === "function") {
+        try {
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              entity: "Enrollment",
+              entityId: enrollment.id,
+              field: "student_enrolled",
+              oldValue: classId,
+              newValue: studentId,
+            },
+          });
+        } catch (_) {
+          // Best-effort audit attribution
+        }
+      }
+
       // Policy A: Enrolling in a class does NOT automatically convert a person into a consultancy
       // student or mutate their macro stage (currentStage remains LEAD, PROSPECT, etc.).
 

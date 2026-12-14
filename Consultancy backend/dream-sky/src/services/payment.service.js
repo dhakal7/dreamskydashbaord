@@ -334,7 +334,8 @@ class PaymentService {
                 select: {
                   id: true,
                   name: true,
-                  courseType: true,
+                  subject: true,
+                  schedule: true,
                 },
               },
             },
@@ -372,7 +373,13 @@ class PaymentService {
           studentPhone: s.phone || 'N/A',
           currentStage: s.currentStage,
           className: latestEnrollment?.class?.name || null,
-          courseType: latestEnrollment?.class?.courseType || null,
+          courseType:
+            latestEnrollment?.class?.subject ||
+            latestEnrollment?.class?.courseType ||
+            (latestEnrollment?.class?.schedule && typeof latestEnrollment.class.schedule === 'object'
+              ? latestEnrollment.class.schedule.courseType
+              : null) ||
+            null,
           enrolledAt: latestEnrollment?.enrolledAt || s.createdAt,
           createdAt: s.createdAt,
         };
@@ -748,6 +755,24 @@ class PaymentService {
           data: updateData,
         });
       }
+
+      const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+      if (actorId && tx.auditLog && typeof tx.auditLog.create === 'function') {
+        try {
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              entity: 'Payment',
+              entityId: id,
+              field: 'payment_updated',
+              oldValue: null,
+              newValue: String(effectiveTotal),
+            },
+          });
+        } catch (_) {
+          // Best-effort audit attribution
+        }
+      }
     });
 
     return this.getPaymentById(id, currentUser);
@@ -835,18 +860,18 @@ class PaymentService {
         AND (p."totalAmount" - COALESCE(t_sum.paid, 0)) > 0
         AND (
           (${actorRole} = 'SUPER_ADMIN')
-          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND ${normalizedBranchId} IS NOT NULL AND (
-            u."branchId" = ${normalizedBranchId}
+          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND CAST(${normalizedBranchId} AS TEXT) IS NOT NULL AND (
+            u."branchId" = CAST(${normalizedBranchId} AS TEXT)
             OR (
               s."assignedCounselorId" IS NULL
               AND (
                 s."academicBackground" IS NULL
-                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${normalizedBranchId}
+                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = CAST(${normalizedBranchId} AS TEXT)
                 OR jsonb_extract_path_text(s."academicBackground", 'branchId') IS NULL
               )
             )
           ))
-          OR (${actorRole} = 'TEACHER' AND ${normalizedBranchId} IS NULL AND EXISTS (
+          OR (${actorRole} = 'TEACHER' AND CAST(${normalizedBranchId} AS TEXT) IS NULL AND EXISTS (
             SELECT 1 FROM "Enrollment" e
             INNER JOIN "Class" c ON e."classId" = c."id"
             WHERE e."studentId" = s."id" AND c."teacherId" = ${actorId}
@@ -874,18 +899,18 @@ class PaymentService {
         AND (p."totalAmount" - COALESCE(t_sum.paid, 0)) > 0
         AND (
           (${actorRole} = 'SUPER_ADMIN')
-          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND ${normalizedBranchId} IS NOT NULL AND (
-            u."branchId" = ${normalizedBranchId}
+          OR (${actorRole} IN ('FRONT_DESK', 'TEACHER') AND CAST(${normalizedBranchId} AS TEXT) IS NOT NULL AND (
+            u."branchId" = CAST(${normalizedBranchId} AS TEXT)
             OR (
               s."assignedCounselorId" IS NULL
               AND (
                 s."academicBackground" IS NULL
-                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = ${normalizedBranchId}
+                OR jsonb_extract_path_text(s."academicBackground", 'branchId') = CAST(${normalizedBranchId} AS TEXT)
                 OR jsonb_extract_path_text(s."academicBackground", 'branchId') IS NULL
               )
             )
           ))
-          OR (${actorRole} = 'TEACHER' AND ${normalizedBranchId} IS NULL AND EXISTS (
+          OR (${actorRole} = 'TEACHER' AND CAST(${normalizedBranchId} AS TEXT) IS NULL AND EXISTS (
             SELECT 1 FROM "Enrollment" e
             INNER JOIN "Class" c ON e."classId" = c."id"
             WHERE e."studentId" = s."id" AND c."teacherId" = ${actorId}

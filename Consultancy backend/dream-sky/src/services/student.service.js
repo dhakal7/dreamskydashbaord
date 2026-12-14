@@ -1236,6 +1236,20 @@ const updateStudent = async (id, data, currentUser = null) => {
             throw err;
         }
     }
+    const actorId = currentUser ? (currentUser.userId || currentUser.id || null) : null;
+    if (actorId && prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Student",
+                entityId: id,
+                field: "profile_updated",
+                oldValue: null,
+                newValue: `${updated.firstName || ""} ${updated.lastName || ""}`.trim() || "Updated",
+            },
+        }).catch(() => {});
+    }
+
     return formatStudentRecord(updated);
 };
 

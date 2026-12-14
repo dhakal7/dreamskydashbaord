@@ -12,7 +12,8 @@ import { RoleStatCards } from './shared'
 import { getTeacherDashboard } from '../role-selectors'
 import { useAuthStore } from '@/store/auth-store'
 import { isMockMode } from '@/lib/api-client'
-import { useMyClasses } from '@/hooks/use-classes'
+import { useMyClasses, useClasses } from '@/hooks/use-classes'
+import type { ApiClass } from '@/api/class-api'
 
 const DEFAULT_SCHEDULE_TEXT = 'Sun-Fri · 07:00 AM - 08:00 AM'
 
@@ -42,12 +43,17 @@ export function formatClassSchedule(schedule: unknown, fallback = DEFAULT_SCHEDU
   return fallback
 }
 
-export function TeacherDashboard() {
+export function TeacherDashboard({ previewAsAdmin = false }: { previewAsAdmin?: boolean } = {}) {
   const navigate = useNavigate()
   const linkedId = useAuthStore((s) => s.currentUser.linkedId)
   const isMock = isMockMode()
   const mockData = getTeacherDashboard(linkedId)
-  const { data: liveClasses, isLoading, isError, error } = useMyClasses()
+  const myClassesQuery = useMyClasses({ enabled: !previewAsAdmin })
+  const allClassesQuery = useClasses({}, { enabled: previewAsAdmin })
+  const liveClasses = previewAsAdmin ? allClassesQuery.data : myClassesQuery.data
+  const isLoading = previewAsAdmin ? allClassesQuery.isLoading : myClassesQuery.isLoading
+  const isError = previewAsAdmin ? allClassesQuery.isError : myClassesQuery.isError
+  const error = previewAsAdmin ? allClassesQuery.error : myClassesQuery.error
 
   const dashboardData = useMemo(() => {
     if (isMock) {
@@ -58,11 +64,19 @@ export function TeacherDashboard() {
       }
     }
 
-    const classesList = Array.isArray(liveClasses) ? liveClasses : []
-    const classesMapped = classesList.map((c: any) => {
+    const classesList: ApiClass[] = Array.isArray(liveClasses)
+      ? liveClasses
+      : Array.isArray((liveClasses as { classes?: ApiClass[] } | undefined)?.classes)
+        ? (liveClasses as { classes: ApiClass[] }).classes
+        : []
+    const fallbackTeacherName = previewAsAdmin ? 'EPT Instructor' : (useAuthStore.getState().currentUser.name || 'EPT Instructor')
+    const classesMapped = classesList.map((c) => {
       const enrolledCount = Array.isArray(c.enrollments)
         ? c.enrollments.length
-        : (c._count?.enrollments ?? 0)
+        : ((c as ApiClass & { _count?: { enrollments?: number } })._count?.enrollments ?? 0)
+      const teacherName = c.teacher
+        ? `${c.teacher.firstName || ''} ${c.teacher.lastName || ''}`.trim() || fallbackTeacherName
+        : fallbackTeacherName
 
       return {
         id: c.id,
@@ -73,17 +87,17 @@ export function TeacherDashboard() {
         room: 'Room 101',
         enrolledCount,
         capacity: c.capacity || 20,
-        teacherName: useAuthStore.getState().currentUser.name || 'EPT Instructor',
+        teacherName,
         nextSessionAt: c.startDate ?? c.createdAt,
       }
     })
 
-    const ongoingCount = classesMapped.filter((c: any) => c.status === 'ongoing' || c.status === 'active').length
-    const upcomingCount = classesMapped.filter((c: any) => c.status === 'upcoming').length
-    const totalStudents = classesMapped.reduce((sum: number, c: any) => sum + c.enrolledCount, 0)
+    const ongoingCount = classesMapped.filter((c) => c.status === 'ongoing' || c.status === 'active').length
+    const upcomingCount = classesMapped.filter((c) => c.status === 'upcoming').length
+    const totalStudents = classesMapped.reduce((sum, c) => sum + c.enrolledCount, 0)
 
     return {
-      teacher: { name: useAuthStore.getState().currentUser.name },
+      teacher: { name: fallbackTeacherName },
       classes: classesMapped,
       ongoingCount,
       upcomingCount,
@@ -91,7 +105,7 @@ export function TeacherDashboard() {
       avgAttendancePct: '--',
       avgProgress: '--',
     }
-  }, [isMock, liveClasses, mockData])
+  }, [isMock, liveClasses, mockData, previewAsAdmin])
 
   if (!isMock && isLoading) {
     return (
@@ -121,8 +135,8 @@ export function TeacherDashboard() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={`Welcome back, ${(dashboardData.teacher?.name || 'Teacher').split(' ')[0]}`}
-        description="Your assigned class batches at a glance."
+        title={previewAsAdmin ? 'EPT Teacher Overview' : `Welcome back, ${(dashboardData.teacher?.name || 'Teacher').split(' ')[0]}`}
+        description={previewAsAdmin ? 'All active IELTS & PTE class batches, rosters, and daily attendance.' : 'Your assigned class batches at a glance.'}
       />
 
       <RoleStatCards stats={stats} />

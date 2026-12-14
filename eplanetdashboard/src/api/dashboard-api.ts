@@ -87,6 +87,8 @@ export interface StaffDailyWorkMember {
   lastLoginAt: string | null
   metrics: {
     leadsCreated: number
+    leadsAssigned?: number
+    profileUpdates?: number
     followUpsLogged: number
     stageUpdates: number
     appointmentsCompleted: number
@@ -98,11 +100,15 @@ export interface StaffDailyWorkMember {
     classesMarkedToday: number
     activeClassesCount: number
     classContentCreated: number
+    enrollmentsCreated?: number
+    otherActions?: number
     totalActions: number
   }
   overdueCount: number
   teamOverdueCount: number
-  status: 'ACTIVE' | 'NEEDS_ATTENTION' | 'NO_ACTIVITY'
+  status: 'ACTIVE' | 'NEEDS_ATTENTION' | 'ONLINE_NO_TASKS' | 'NO_ACTIVITY'
+  onlineToday?: boolean
+  hasValidEmail?: boolean
   lastActivityAt: string | null
   recentActions: StaffDailyActionItem[]
 }
@@ -113,6 +119,7 @@ export interface StaffDailyWorkResponse {
     totalStaff: number
     activeToday: number
     noActivityToday: number
+    onlineOnlyToday?: number
     needsAttention: number
     totalActionsToday: number
     totalFollowUpsToday: number
@@ -121,6 +128,74 @@ export interface StaffDailyWorkResponse {
     totalOverdueTasks: number
   }
   staff: StaffDailyWorkMember[]
+}
+
+export interface StaffReminderConfig {
+  enabled: boolean
+  slotsNpt: string[]
+  workingDays: number[]
+  targetRoles: string[]
+  crmUrl: string
+}
+
+export interface StaffReminderLogItem {
+  id: string
+  createdAt: string
+  staffId: string
+  staffName: string
+  role: string
+  email: string
+  dateStr: string
+  slotLabel: string
+  trigger: string
+  totalPendingItems: number
+  summaryText: string
+  emailDeliveryStatus: string
+  emailError: string | null
+}
+
+export interface StaffReminderOverviewResponse {
+  config: StaffReminderConfig
+  smtpConfigured: boolean
+  activeSlotNow: string | null
+  nptClock: {
+    dateStr: string
+    dayOfWeek: number
+    hhmm: string
+  }
+  staffEmailHealth: {
+    total: number
+    validCount: number
+    invalidStaff: Array<{
+      id: string
+      name: string
+      role: string
+      email: string
+    }>
+  }
+  todayStats: {
+    remindersSentToday: number
+    emailsSentToday: number
+    skippedInvalidEmailToday: number
+  }
+  recentLogs: StaffReminderLogItem[]
+}
+
+export interface SendRemindersNowResponse {
+  skipped: boolean
+  reason?: string
+  dateStr?: string
+  trigger?: string
+  slotLabel?: string
+  smtpConfigured?: boolean
+  checkedCount: number
+  remindedCount: number
+  emailsSent: number
+  skippedActiveToday?: number
+  skippedNoPendingWork?: number
+  skippedAlreadySent?: number
+  skippedInvalidEmail?: number
+  failedEmails?: number
 }
 
 export interface StaffPerformanceMember {
@@ -235,8 +310,10 @@ export const dashboardApi = {
   },
 
   /** GET /dashboard/action-queue — today's priority queue for Counselor & Front Desk */
-  getActionQueue(): Promise<ActionQueueResponse> {
-    return api.get('/dashboard/action-queue')
+  getActionQueue(counselorId?: string): Promise<ActionQueueResponse> {
+    return api.get('/dashboard/action-queue', {
+      params: counselorId ? { counselorId } : undefined,
+    })
   },
 
   /** POST /dashboard/staff-monitoring/nudge — send urgent reminder to staff */
@@ -250,5 +327,22 @@ export const dashboardApi = {
     message?: string
   }): Promise<{ notifiedCount: number; recipients: Array<{ id: string; name: string; role: string }> }> {
     return api.post('/dashboard/staff-monitoring/nudge', body)
+  },
+
+  /** GET /dashboard/staff-monitoring/reminders — auto-reminder config, email health, and logs */
+  getStaffReminders(branchId?: string): Promise<StaffReminderOverviewResponse> {
+    return api.get('/dashboard/staff-monitoring/reminders', {
+      params: branchId ? { branchId } : undefined,
+    })
+  },
+
+  /** PATCH /dashboard/staff-monitoring/reminders/config — toggle/update auto-reminder settings */
+  updateStaffReminderConfig(body: Partial<StaffReminderConfig>): Promise<StaffReminderConfig> {
+    return api.patch('/dashboard/staff-monitoring/reminders/config', body)
+  },
+
+  /** POST /dashboard/staff-monitoring/reminders/send-now — immediately send pending staff reminders */
+  triggerStaffRemindersNow(body?: { staffUserId?: string | null; branchId?: string | null }): Promise<SendRemindersNowResponse> {
+    return api.post('/dashboard/staff-monitoring/reminders/send-now', body || {})
   },
 }

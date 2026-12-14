@@ -65,6 +65,11 @@ const {
   getStaffPerformance,
   calculateStaffPerformanceScore,
 } = require("../services/staff-monitoring.service");
+const {
+  runScheduledStaffReminders,
+  resolveActiveReminderSlot,
+} = require("../services/staff-reminder.service");
+const { isValidEmail } = require("../services/email.service");
 
 const IDENTITIES = {
   SUPER_ADMIN: { id: "sa-1", role: "SUPER_ADMIN", branchId: null },
@@ -434,6 +439,8 @@ test("HTTP RBAC: new monitoring routes allow SUPER_ADMIN & BRANCH_ADMIN only", a
     { method: "GET", path: "/staff-daily-work" },
     { method: "GET", path: "/staff-performance?range=30d" },
     { method: "POST", path: "/staff-monitoring/scan-alerts" },
+    { method: "GET", path: "/staff-monitoring/reminders" },
+    { method: "POST", path: "/staff-monitoring/reminders/send-now" },
   ];
 
   for (const ep of endpoints) {
@@ -441,7 +448,11 @@ test("HTTP RBAC: new monitoring routes allow SUPER_ADMIN & BRANCH_ADMIN only", a
     for (const adminId of [IDENTITIES.SUPER_ADMIN, IDENTITIES.BRANCH_ADMIN]) {
       const res = await fetch(`${base}${ep.path}`, {
         method: ep.method,
-        headers: { Authorization: `Bearer ${tokenFor(adminId)}` },
+        headers: {
+          Authorization: `Bearer ${tokenFor(adminId)}`,
+          "Content-Type": "application/json",
+        },
+        body: ep.method === "POST" ? JSON.stringify({}) : undefined,
       });
       assert.equal(res.status, 200, `${ep.method} ${ep.path} should allow ${adminId.role}`);
     }
@@ -450,9 +461,246 @@ test("HTTP RBAC: new monitoring routes allow SUPER_ADMIN & BRANCH_ADMIN only", a
     for (const nonAdmin of [IDENTITIES.FRONT_DESK, IDENTITIES.COUNSELOR, IDENTITIES.TEACHER, IDENTITIES.STUDENT]) {
       const res = await fetch(`${base}${ep.path}`, {
         method: ep.method,
-        headers: { Authorization: `Bearer ${tokenFor(nonAdmin)}` },
+        headers: {
+          Authorization: `Bearer ${tokenFor(nonAdmin)}`,
+          "Content-Type": "application/json",
+        },
+        body: ep.method === "POST" ? JSON.stringify({}) : undefined,
       });
       assert.equal(res.status, 403, `${ep.method} ${ep.path} must forbid ${nonAdmin.role}`);
     }
   }
+
+  // PATCH /staff-monitoring/reminders/config must allow SUPER_ADMIN only (403 for BRANCH_ADMIN & non-admins)
+  const cfgOk = await fetch(`${base}/staff-monitoring/reminders/config`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${tokenFor(IDENTITIES.SUPER_ADMIN)}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(cfgOk.status, 200);
+
+  for (const blocked of [IDENTITIES.BRANCH_ADMIN, IDENTITIES.FRONT_DESK, IDENTITIES.COUNSELOR]) {
+    const cfgBlocked = await fetch(`${base}/staff-monitoring/reminders/config`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${tokenFor(blocked)}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(cfgBlocked.status, 403, `PATCH config must forbid ${blocked.role}`);
+  }
+});
+
+test("getStaffDailyWork credits expanded Front Desk actions (edits, assignments, enrollments, appointments, fee updates) and detects ONLINE_NO_TASKS", async () => {
+  const dateStr = "2026-12-14";
+  const actionTime = new Date("2026-12-14T06:00:00.000Z"); // 11:45 NPT (Mon)
+
+  const staffUsers = [
+    { id: "fd-amisha", firstName: "Amisha", lastName: "Thapa", email: "amisha.thapa@dreamsky.com", role: "FRONT_DESK", branchId: "br-1", lastLoginAt: actionTime, branch: { id: "br-1", name: "Main" } },
+    { id: "co-online", firstName: "Amit", lastName: "Dhodari", email: "amit.dhodari@dreamsky.com", role: "COUNSELOR", branchId: "br-1", lastLoginAt: actionTime, branch: { id: "br-1", name: "Main" } },
+    { id: "te-internal", firstName: "EPT", lastName: "Teacher", email: "teacher@dreamsky.internal", role: "TEACHER", branchId: "br-1", lastLoginAt: null, branch: { id: "br-1", name: "Main" } },
+  ];
+
+  const customPrisma = {
+    user: { findMany: async () => staffUsers },
+    communicationLog: { findMany: async () => [] },
+    pipelineStageHistory: {
+      findMany: async () => [
+        { id: "sh-1", changedById: "fd-amisha", stage: "PROSPECT", reasonCode: "ASSIGNED", changedAt: actionTime, student: { id: "stu-1", firstName: "Aarav", lastName: "KC", createdAt: new Date("2026-12-01T00:00:00Z") } },
+      ],
+    },
+    appointment: { findMany: async () => [] },
+    document: { findMany: async () => [] },
+    attendanceRecord: { findMany: async () => [] },
+    classContent: { findMany: async () => [] },
+    auditLog: {
+      findMany: async () => [
+        { id: "al-1", actorId: "fd-amisha", entity: "Student", entityId: "stu-1", field: "profile_updated", newValue: "Aarav KC", timestamp: actionTime },
+        { id: "al-2", actorId: "fd-amisha", entity: "Student", entityId: "stu-1", field: "LEAD_ASSIGNED", newValue: "co-online", timestamp: actionTime },
+        { id: "al-3", actorId: "fd-amisha", entity: "Appointment", entityId: "appt-1", field: "appointment_scheduled", newValue: "COUNSELING — Aarav KC", timestamp: actionTime },
+        { id: "al-4", actorId: "fd-amisha", entity: "Enrollment", entityId: "enr-1", field: "student_enrolled", oldValue: "cls-1", newValue: "stu-1", timestamp: actionTime },
+        { id: "al-5", actorId: "fd-amisha", entity: "Payment", entityId: "pay-1", field: "payment_updated", newValue: "4000", timestamp: actionTime },
+      ],
+    },
+    class: { findMany: async () => [] },
+    student: { findMany: async () => [], count: async () => 0 },
+  };
+
+  const daily = await getStaffDailyWork(IDENTITIES.SUPER_ADMIN, { date: dateStr }, { prismaClient: customPrisma });
+  const amisha = daily.staff.find((s) => s.id === "fd-amisha");
+  const amit = daily.staff.find((s) => s.id === "co-online");
+  const teacher = daily.staff.find((s) => s.id === "te-internal");
+
+  assert.equal(amisha.status, "ACTIVE");
+  assert.equal(amisha.onlineToday, true);
+  assert.equal(amisha.hasValidEmail, true);
+  assert.equal(amisha.metrics.profileUpdates, 1);
+  assert.equal(amisha.metrics.leadsAssigned, 1); // deduped across stageHistory + auditLog
+  assert.equal(amisha.metrics.appointmentsScheduled, 1);
+  assert.equal(amisha.metrics.enrollmentsCreated, 1);
+  assert.equal(amisha.metrics.otherActions, 1);
+  assert.equal(amisha.metrics.totalActions, 5);
+
+  assert.equal(amit.status, "ONLINE_NO_TASKS");
+  assert.equal(amit.onlineToday, true);
+  assert.equal(daily.summary.onlineOnlyToday, 1);
+
+  assert.equal(teacher.status, "NO_ACTIVITY");
+  assert.equal(teacher.hasValidEmail, false);
+  assert.equal(isValidEmail("teacher@dreamsky.internal"), false);
+});
+
+test("runScheduledStaffReminders implements Option A (reminds idle with pending work, stops when active, deduplicates slot, skips Saturday, handles internal email)", async () => {
+  // Saturday 2026-12-12 12:00 NPT -> outside schedule
+  assert.equal(resolveActiveReminderSlot(new Date("2026-12-12T06:15:00.000Z")), null);
+  // Monday 2026-12-14 11:15 NPT (05:30 UTC) -> slot 11:00
+  const monMorning = new Date("2026-12-14T05:30:00.000Z");
+  assert.equal(resolveActiveReminderSlot(monMorning), "11:00");
+
+  const createdNotifs = [];
+  const sentEmails = [];
+
+  const staffUsers = [
+    { id: "co-idle", firstName: "Amit", lastName: "Dhodari", email: "amit.dhodari@dreamsky.com", role: "COUNSELOR", branchId: "br-1", lastLoginAt: null, branch: { id: "br-1", name: "Main" } },
+    { id: "fd-active", firstName: "Amisha", lastName: "Thapa", email: "amisha.thapa@dreamsky.com", role: "FRONT_DESK", branchId: "br-1", lastLoginAt: monMorning, branch: { id: "br-1", name: "Main" } },
+    { id: "te-internal", firstName: "EPT", lastName: "Teacher", email: "teacher@dreamsky.internal", role: "TEACHER", branchId: "br-1", lastLoginAt: null, branch: { id: "br-1", name: "Main" } },
+  ];
+
+  const customPrisma = {
+    auditLog: { findFirst: async () => null, findMany: async () => [{ id: "al-fd", actorId: "fd-active", entity: "Student", entityId: "s-fd", field: "profile_updated", newValue: "Raju", timestamp: monMorning }] },
+    user: { findMany: async () => staffUsers },
+    communicationLog: { findMany: async () => [] },
+    pipelineStageHistory: { findMany: async () => [] },
+    appointment: { findMany: async () => [] },
+    document: { findMany: async () => [] },
+    attendanceRecord: { findMany: async () => [] },
+    classContent: { findMany: async () => [] },
+    payment: { findMany: async () => [] },
+    class: {
+      findMany: async () => [
+        {
+          id: "cls-1",
+          name: "IELTS Morning",
+          teacherId: "te-internal",
+          branchId: "br-1",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          teacher: staffUsers[2],
+          enrollments: [{ id: "e-1" }],
+          attendanceRecords: [],
+        },
+      ],
+    },
+    student: {
+      count: async () => 0,
+      findMany: async () => [
+        {
+          id: "stu-assigned",
+          firstName: "Bikash",
+          lastName: "Rai",
+          currentStage: "LEAD",
+          assignedCounselorId: "co-idle",
+          assignedCounselor: { ...staffUsers[0] },
+          academicBackground: { leadStage: "ASSIGNED", branchId: "br-1" },
+          createdAt: new Date("2026-12-10T00:00:00Z"),
+          updatedAt: new Date("2026-12-10T00:00:00Z"),
+          communicationLogs: [],
+          appointments: [],
+        },
+      ],
+    },
+    notification: {
+      findMany: async () => createdNotifs,
+      create: async ({ data }) => {
+        const row = { id: `notif-${createdNotifs.length + 1}`, createdAt: monMorning, ...data };
+        createdNotifs.push(row);
+        return row;
+      },
+    },
+  };
+
+  const firstRun = await runScheduledStaffReminders({
+    trigger: "AUTO",
+    now: monMorning,
+    prismaClient: customPrisma,
+    isEmailConfigured: () => true,
+    emailSender: async (mail) => {
+      sentEmails.push(mail);
+      return { messageId: `msg-${sentEmails.length}` };
+    },
+  });
+
+  assert.equal(firstRun.skipped, false);
+  assert.equal(firstRun.slotLabel, "11:00");
+  assert.equal(firstRun.skippedActiveToday, 1); // Amisha skipped because she logged work today
+  assert.equal(firstRun.remindedCount, 2); // Amit (counselor) + EPT Teacher
+  assert.equal(firstRun.emailsSent, 1); // Only Amit has deliverable email
+  assert.equal(firstRun.skippedInvalidEmail, 1); // teacher@dreamsky.internal skipped cleanly
+  assert.equal(sentEmails[0].to, "amit.dhodari@dreamsky.com");
+  assert.equal(createdNotifs.length, 2);
+
+  // Re-running within the same 11:00 slot deduplicates cleanly
+  const dupRun = await runScheduledStaffReminders({
+    trigger: "AUTO",
+    now: new Date("2026-12-14T06:00:00.000Z"), // 11:45 NPT, still 11:00 slot
+    prismaClient: customPrisma,
+    isEmailConfigured: () => true,
+    emailSender: async (mail) => {
+      sentEmails.push(mail);
+      return { messageId: "dup" };
+    },
+  });
+  assert.equal(dupRun.remindedCount, 0);
+  assert.equal(dupRun.skippedAlreadySent, 2);
+  assert.equal(sentEmails.length, 1);
+
+  // Next scheduled slot (14:30 NPT = 08:45 UTC) repeats reminder for staff STILL idle
+  const afternoonRun = await runScheduledStaffReminders({
+    trigger: "AUTO",
+    now: new Date("2026-12-14T09:00:00.000Z"), // 14:45 NPT -> 14:30 slot
+    prismaClient: customPrisma,
+    isEmailConfigured: () => true,
+    emailSender: async (mail) => {
+      sentEmails.push(mail);
+      return { messageId: `msg-${sentEmails.length}` };
+    },
+  });
+  assert.equal(afternoonRun.slotLabel, "14:30");
+  assert.equal(afternoonRun.remindedCount, 2);
+  assert.equal(afternoonRun.emailsSent, 1);
+  assert.equal(sentEmails.length, 2);
+});
+
+test("getMyActionQueue scopes to requested counselorId for SUPER_ADMIN dashboard preview", async () => {
+  const { getMyActionQueue } = require("../services/staff-monitoring.service");
+  let capturedStudentWheres = [];
+  let capturedApptWhere = null;
+
+  const customPrisma = {
+    student: {
+      findMany: async (args) => {
+        capturedStudentWheres.push(args.where);
+        return [];
+      },
+    },
+    appointment: {
+      findMany: async (args) => {
+        capturedApptWhere = args.where;
+        return [];
+      },
+    },
+  };
+
+  await getMyActionQueue(IDENTITIES.SUPER_ADMIN, {
+    counselorId: "co-amit",
+    prismaClient: customPrisma,
+  });
+
+  assert.equal(capturedStudentWheres.length, 2);
+  assert.equal(capturedStudentWheres[0].assignedCounselorId, "co-amit");
+  assert.equal(capturedStudentWheres[1].assignedCounselorId, "co-amit");
+  assert.equal(capturedApptWhere.counselorId, "co-amit");
 });

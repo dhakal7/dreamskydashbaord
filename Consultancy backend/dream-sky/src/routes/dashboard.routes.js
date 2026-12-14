@@ -10,6 +10,9 @@ const {
   triggerOverdueAlertScan,
   getActionQueue,
   nudgeStaffForTask,
+  getStaffReminders,
+  updateStaffReminderConfig,
+  sendStaffRemindersNow,
 } = require("../controllers/dashboard.controller");
 
 const router = Router();
@@ -73,5 +76,26 @@ router.post("/staff-monitoring/scan-alerts", requireRole("SUPER_ADMIN", "BRANCH_
  * Accessible by: SUPER_ADMIN, BRANCH_ADMIN
  */
 router.post("/staff-monitoring/nudge", requireRole("SUPER_ADMIN", "BRANCH_ADMIN"), nudgeStaffForTask);
+
+/**
+ * GET /dashboard/staff-monitoring/reminders
+ * Returns automatic reminder configuration, email health, and recent delivery logs.
+ * Accessible by: SUPER_ADMIN, BRANCH_ADMIN
+ */
+router.get("/staff-monitoring/reminders", requireRole("SUPER_ADMIN", "BRANCH_ADMIN"), getStaffReminders);
+
+/**
+ * PATCH /dashboard/staff-monitoring/reminders/config
+ * Updates automatic reminder schedule settings (ON/OFF, slots, working days, target roles).
+ * Accessible by: SUPER_ADMIN only
+ */
+router.patch("/staff-monitoring/reminders/config", requireRole("SUPER_ADMIN"), updateStaffReminderConfig);
+
+/**
+ * POST /dashboard/staff-monitoring/reminders/send-now
+ * Immediately triggers Option A staff reminders for idle staff with pending work.
+ * Accessible by: SUPER_ADMIN, BRANCH_ADMIN
+ */
+router.post("/staff-monitoring/reminders/send-now", requireRole("SUPER_ADMIN", "BRANCH_ADMIN"), sendStaffRemindersNow);
 
 module.exports = router;

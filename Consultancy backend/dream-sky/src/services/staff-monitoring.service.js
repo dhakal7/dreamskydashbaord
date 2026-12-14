@@ -1,6 +1,6 @@
 const prisma = require("../prisma");
 const AppError = require("../utils/apiError");
-const { sendNotificationEmail, isConfigured } = require("./email.service");
+const { sendNotificationEmail, isConfigured, isValidEmail } = require("./email.service");
 
 // Nepal Standard Time (UTC+05:45)
 const NPT_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
@@ -752,12 +752,20 @@ async function syncOverdueAlertsToAdmins(options = {}) {
  * Best-effort throttled sync (cooldown 5 minutes) triggered on admin dashboard checks.
  */
 function maybeTriggerOverdueAlertSync() {
-  if (process.env.NODE_ENV === "test") return;
+  if (process.env.NODE_ENV === "test" || process.env.DISABLE_OVERDUE_ESCALATION === "true") return;
   const nowMs = Date.now();
   if (activeSyncPromise || nowMs - lastAutoSyncAt < AUTO_SYNC_COOLDOWN_MS) return;
 
   lastAutoSyncAt = nowMs;
   activeSyncPromise = syncOverdueAlertsToAdmins()
+    .then(async () => {
+      try {
+        const { runScheduledStaffReminders } = require("./staff-reminder.service");
+        await runScheduledStaffReminders({ trigger: "AUTO" });
+      } catch (remErr) {
+        console.error("[Staff Monitoring] Scheduled staff reminder error:", remErr.message);
+      }
+    })
     .catch((err) => {
       console.error("[Staff Monitoring] Background alert sync error:", err.message);
     })
@@ -986,6 +994,8 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
       lastLoginAt: user.lastLoginAt || null,
       metrics: {
         leadsCreated: 0,
+        leadsAssigned: 0,
+        profileUpdates: 0,
         followUpsLogged: 0,
         stageUpdates: 0,
         appointmentsCompleted: 0,
@@ -997,11 +1007,17 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
         classesMarkedToday: 0,
         activeClassesCount: 0,
         classContentCreated: 0,
+        enrollmentsCreated: 0,
+        otherActions: 0,
         totalActions: 0,
       },
       _classesMarkedSet: new Set(),
       _createdStudentIds: new Set(),
+      _assignedStudentIds: new Set(),
+      _apptActionKeys: new Set(),
       _processedDocKeys: new Set(),
+      onlineToday: Boolean(user.lastLoginAt && new Date(user.lastLoginAt) >= startUtc && new Date(user.lastLoginAt) < endUtc),
+      hasValidEmail: isValidEmail(user.email),
       overdueCount: 0,
       teamOverdueCount: 0,
       status: "NO_ACTIVITY",
@@ -1065,6 +1081,17 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
           studentId: h.student.id,
         });
       }
+    } else if (h.reasonCode === "ASSIGNED" && h.student?.id) {
+      if (!bucket._assignedStudentIds.has(h.student.id)) {
+        bucket._assignedStudentIds.add(h.student.id);
+        bucket.metrics.leadsAssigned++;
+        pushAction(bucket, {
+          type: "LEAD_ASSIGNED",
+          description: `Assigned lead ${sName} to counselor`,
+          timestamp: h.changedAt,
+          studentId: h.student.id,
+        });
+      }
     } else {
       bucket.metrics.stageUpdates++;
       pushAction(bucket, {
@@ -1081,6 +1108,7 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
     if (!bucket) continue;
     const sName = appt.student ? formatPersonName(appt.student, "Student") : "Student";
     if (appt.status === "COMPLETED") {
+      bucket._apptActionKeys.add(appt.id);
       bucket.metrics.appointmentsCompleted++;
       pushAction(bucket, {
         type: "APPOINTMENT_COMPLETED",
@@ -1089,6 +1117,7 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
         studentId: appt.student?.id,
       });
     } else if (new Date(appt.createdAt) >= startUtc && new Date(appt.createdAt) < endUtc) {
+      bucket._apptActionKeys.add(appt.id);
       bucket.metrics.appointmentsScheduled++;
       pushAction(bucket, {
         type: "APPOINTMENT_SCHEDULED",
@@ -1165,6 +1194,13 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
         description: `Recorded fee payment of NPR ${amount.toLocaleString()}`,
         timestamp: audit.timestamp,
       });
+    } else if (audit.entity === "Payment" && audit.field === "payment_updated") {
+      bucket.metrics.otherActions++;
+      pushAction(bucket, {
+        type: "PAYMENT_UPDATED",
+        description: `Updated student fee record (NPR ${(Number(audit.newValue) || 0).toLocaleString()})`,
+        timestamp: audit.timestamp,
+      });
     } else if (audit.entity === "Student" && audit.field === "created") {
       if (!bucket._createdStudentIds.has(audit.entityId)) {
         bucket._createdStudentIds.add(audit.entityId);
@@ -1176,6 +1212,66 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
           studentId: audit.entityId,
         });
       }
+    } else if (audit.entity === "Student" && audit.field === "profile_updated") {
+      bucket.metrics.profileUpdates++;
+      pushAction(bucket, {
+        type: "PROFILE_UPDATED",
+        description: `Updated profile for ${audit.newValue || "student/lead"}`,
+        timestamp: audit.timestamp,
+        studentId: audit.entityId,
+      });
+    } else if (audit.entity === "Student" && audit.field === "LEAD_ASSIGNED") {
+      if (!bucket._assignedStudentIds.has(audit.entityId)) {
+        bucket._assignedStudentIds.add(audit.entityId);
+        bucket.metrics.leadsAssigned++;
+        pushAction(bucket, {
+          type: "LEAD_ASSIGNED",
+          description: "Assigned lead to counselor",
+          timestamp: audit.timestamp,
+          studentId: audit.entityId,
+        });
+      }
+    } else if (audit.entity === "Student" && audit.field === "isActive") {
+      bucket.metrics.otherActions++;
+      pushAction(bucket, {
+        type: "TRASH_ACTION",
+        description: audit.newValue === "false" ? "Moved student/lead to Trash" : "Restored student/lead from Trash",
+        timestamp: audit.timestamp,
+        studentId: audit.entityId,
+      });
+    } else if (audit.entity === "Appointment" && audit.field === "appointment_scheduled") {
+      if (!bucket._apptActionKeys.has(audit.entityId)) {
+        bucket._apptActionKeys.add(audit.entityId);
+        bucket.metrics.appointmentsScheduled++;
+        pushAction(bucket, {
+          type: "APPOINTMENT_SCHEDULED",
+          description: `Booked appointment (${audit.newValue || "Session"})`,
+          timestamp: audit.timestamp,
+        });
+      }
+    } else if (audit.entity === "Appointment" && audit.field === "appointment_updated") {
+      bucket.metrics.otherActions++;
+      pushAction(bucket, {
+        type: "APPOINTMENT_UPDATED",
+        description: `Updated appointment (${audit.newValue || "Session"})`,
+        timestamp: audit.timestamp,
+      });
+    } else if (audit.entity === "Enrollment" && audit.field === "student_enrolled") {
+      bucket.metrics.enrollmentsCreated++;
+      pushAction(bucket, {
+        type: "CLASS_ENROLLMENT",
+        description: "Enrolled student into IELTS/PTE class",
+        timestamp: audit.timestamp,
+        studentId: audit.newValue || undefined,
+        classId: audit.oldValue || undefined,
+      });
+    } else if (!["StaffReminderConfig", "StaffReminderRun", "StaffMonitoring"].includes(audit.entity)) {
+      bucket.metrics.otherActions++;
+      pushAction(bucket, {
+        type: "CRM_ACTION",
+        description: `${audit.entity} ${audit.field || "updated"}`.trim(),
+        timestamp: audit.timestamp,
+      });
     }
   }
 
@@ -1198,6 +1294,7 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
   const staffList = [];
   let activeToday = 0;
   let noActivityToday = 0;
+  let onlineOnlyToday = 0;
   let needsAttention = 0;
   let totalActionsToday = 0;
   let totalFollowUpsToday = 0;
@@ -1208,6 +1305,8 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
     const m = bucket.metrics;
     m.totalActions =
       m.leadsCreated +
+      m.leadsAssigned +
+      m.profileUpdates +
       m.followUpsLogged +
       m.stageUpdates +
       m.appointmentsCompleted +
@@ -1215,7 +1314,9 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
       m.documentsProcessed +
       m.paymentsRecorded +
       m.classesMarkedToday +
-      m.classContentCreated;
+      m.classContentCreated +
+      m.enrollmentsCreated +
+      m.otherActions;
 
     if (bucket.role === "FRONT_DESK") {
       bucket.teamOverdueCount =
@@ -1223,8 +1324,13 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
     }
 
     if (m.totalActions === 0) {
-      bucket.status = "NO_ACTIVITY";
       noActivityToday++;
+      if (bucket.onlineToday) {
+        bucket.status = "ONLINE_NO_TASKS";
+        onlineOnlyToday++;
+      } else {
+        bucket.status = "NO_ACTIVITY";
+      }
     } else if (bucket.overdueCount > 0) {
       bucket.status = "NEEDS_ATTENTION";
       activeToday++;
@@ -1249,6 +1355,8 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
       branchId: bucket.branchId,
       branchName: bucket.branchName,
       lastLoginAt: bucket.lastLoginAt,
+      onlineToday: bucket.onlineToday,
+      hasValidEmail: bucket.hasValidEmail,
       metrics: m,
       overdueCount: bucket.overdueCount,
       teamOverdueCount: bucket.teamOverdueCount,
@@ -1267,6 +1375,7 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
       totalStaff: staffList.length,
       activeToday,
       noActivityToday,
+      onlineOnlyToday,
       needsAttention,
       totalActionsToday,
       totalFollowUpsToday,
@@ -1690,6 +1799,10 @@ async function getMyActionQueue(currentUser, options = {}) {
   }
 
   const actorId = currentUser.userId || currentUser.id;
+  const requestedCounselorId =
+    typeof options.counselorId === "string" && options.counselorId.trim()
+      ? options.counselorId.trim()
+      : null;
   const { dateStr, endUtc } = getNptDayBounds(getNptDateString(now));
 
   let studentScope = { isActive: true };
@@ -1698,13 +1811,21 @@ async function getMyActionQueue(currentUser, options = {}) {
   if (currentUser.role === "COUNSELOR") {
     studentScope = { isActive: true, assignedCounselorId: actorId };
     apptScope = { counselorId: actorId, student: { isActive: true } };
+  } else if (currentUser.role === "SUPER_ADMIN" && requestedCounselorId) {
+    studentScope = { isActive: true, assignedCounselorId: requestedCounselorId };
+    apptScope = { counselorId: requestedCounselorId, student: { isActive: true } };
   } else if (currentUser.role === "FRONT_DESK" || currentUser.role === "BRANCH_ADMIN") {
     if (!isValidBranchId(currentUser.branchId)) {
       throw AppError.forbidden("Your account lacks an assigned branch context.", "NO_BRANCH_CONTEXT");
     }
     const branchWhere = buildStudentBranchWhere(currentUser.branchId.trim());
-    studentScope = { isActive: true, ...branchWhere };
-    apptScope = { student: { isActive: true, ...branchWhere } };
+    if (currentUser.role === "BRANCH_ADMIN" && requestedCounselorId) {
+      studentScope = { isActive: true, assignedCounselorId: requestedCounselorId, ...branchWhere };
+      apptScope = { counselorId: requestedCounselorId, student: { isActive: true, ...branchWhere } };
+    } else {
+      studentScope = { isActive: true, ...branchWhere };
+      apptScope = { student: { isActive: true, ...branchWhere } };
+    }
   }
 
   const sanitizeEmail = (email) =>
@@ -2018,6 +2139,8 @@ module.exports = {
   getNptDateString,
   getNptDayBounds,
   getRangeBounds,
+  buildStudentBranchWhere,
+  resolveMonitoringScope,
   calculateStaffPerformanceScore,
   getAdminMonitoringData,
   syncOverdueAlertsToAdmins,

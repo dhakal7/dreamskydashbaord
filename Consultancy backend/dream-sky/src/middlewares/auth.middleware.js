@@ -2,6 +2,9 @@ const prisma = require("../prisma");
 const { verifyAccessToken } = require("../utils/jwt.util");
 const AppError = require("../utils/apiError");
 
+const PRESENCE_TOUCH_INTERVAL_MS = 10 * 60 * 1000;
+const lastPresenceTouchByUser = new Map();
+
 /**
  * requireAuth — Authentication Middleware
  *
@@ -76,6 +79,21 @@ const requireAuth = async (req, res, next) => {
             status: dbUser.status,
             branchId: dbUser.branchId ?? null,
         };
+
+        // Throttled CRM presence stamp so active sessions staying logged in across days still register daily CRM usage
+        if (process.env.NODE_ENV !== "test" && typeof prisma.user?.update === "function") {
+            const nowMs = Date.now();
+            const lastTouchedMs = lastPresenceTouchByUser.get(dbUser.id) || 0;
+            if (nowMs - lastTouchedMs >= PRESENCE_TOUCH_INTERVAL_MS) {
+                lastPresenceTouchByUser.set(dbUser.id, nowMs);
+                prisma.user
+                    .update({
+                        where: { id: dbUser.id },
+                        data: { lastLoginAt: new Date(nowMs) },
+                    })
+                    .catch(() => {});
+            }
+        }
 
         next();
     } catch (err) {

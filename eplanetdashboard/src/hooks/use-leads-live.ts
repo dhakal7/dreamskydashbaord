@@ -194,12 +194,13 @@ export function adaptStudentToLead(student: {
 // ── Hook: fetch live leads ───────────────────────────────────────────────────
 
 /** Returns live leads (LEAD + PROSPECT students) directly from canonical backend state. */
-export function useLiveLeads(options?: { enabled?: boolean }) {
+export function useLiveLeads(options?: { enabled?: boolean; counselorId?: string }) {
   const currentUser = useAuthStore((s) => s.currentUser)
 
-  // Scope by counselor in live mode: counselors only see their own students
+  // Scope by counselor in live mode: counselors only see their own students (or admin inspecting a counselor)
   const counselorId =
-    currentUser.role === 'counselor' ? (currentUser.linkedId || undefined) : undefined
+    options?.counselorId ||
+    (currentUser.role === 'counselor' ? (currentUser.linkedId || undefined) : undefined)
 
   const isPermitted = !['teacher', 'student'].includes(currentUser.role)
   const isEnabled = isPermitted && (options?.enabled ?? true)
