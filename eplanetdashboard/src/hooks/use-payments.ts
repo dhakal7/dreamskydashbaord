@@ -7,6 +7,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { isMockMode } from '@/lib/api-client'
+import { useAuthStore } from '@/store/auth-store'
 import {
   paymentApi,
   type PaymentListParams,
@@ -22,17 +23,19 @@ export const paymentKeys = {
 }
 
 export function usePayments(params?: PaymentListParams) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   return useQuery<ApiPaymentItem[], Error>({
     queryKey: paymentKeys.list(params),
     queryFn: () => paymentApi.list(params),
-    enabled: !isMockMode(),
+    enabled: !isMockMode() && isAuthenticated,
   })
 }
 
 export function useMissingEnrolledPayments() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   return useQuery<MissingEnrolledStudentItem[], Error>({
     queryKey: paymentKeys.missingEnrolled(),
     queryFn: () => paymentApi.listMissingEnrolled(),
-    enabled: !isMockMode(),
+    enabled: !isMockMode() && isAuthenticated,
   })
 }

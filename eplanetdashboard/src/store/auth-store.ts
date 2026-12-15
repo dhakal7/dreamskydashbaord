@@ -15,7 +15,8 @@ import { create } from 'zustand'
 import type { CurrentUser, Role } from '@/types'
 import { demoUsers } from '@/mock/current-user'
 import { useStudentsStore } from '@/features/students/store'
-import { api, isMockMode, tokenStore } from '@/lib/api-client'
+import { api, clearAuthSession, isMockMode, setAuthFailureHandler, tokenStore } from '@/lib/api-client'
+import { queryClient } from '@/lib/query-client'
 import { toFrontendRole, type BackendRole } from '@/lib/role-map'
 
 // Synchronously parse and store query params for cross-origin SSO on app boot before React renders
@@ -125,6 +126,7 @@ interface AuthState {
   isAuthenticated: boolean
   isLoading: boolean
   currentUser: CurrentUser
+  sessionExpiredMessage: string | null
   /** login() returns true on success, false on bad credentials (mock) or throws on network error (real). */
   login: (email: string, password: string, remember?: boolean) => Promise<boolean>
   logout: () => Promise<void>
@@ -134,6 +136,8 @@ interface AuthState {
   restoreSession: () => Promise<void>
   /** clearMustChangePassword() marks password change complete for current session and storage. */
   clearMustChangePassword: (newPassword?: string) => void
+  /** clearSessionExpiredMessage() dismisses the session-expired notice on the login page. */
+  clearSessionExpiredMessage: () => void
 }
 
 // ─── Mock-mode helpers (unchanged from original) ──────────────────────────────
@@ -255,12 +259,50 @@ function getInitialAuthenticated(): boolean {
   return hasAuthFlag
 }
 
+const AUTH_REJECTION_CODES = new Set([
+  'INVALID_REFRESH_TOKEN',
+  'INVALID_TOKEN',
+  'TOKEN_EXPIRED',
+  'NO_TOKEN',
+  'NO_REFRESH_TOKEN',
+  'USER_NOT_FOUND',
+  'ACCOUNT_INACTIVE',
+  'AUTHENTICATION_FAILED',
+  'INVALID_REFRESH_RESPONSE',
+])
+
+export function isAuthRejectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as {
+    status?: number
+    code?: string
+    isAuthError?: boolean
+    message?: string
+    response?: { status?: number; data?: { code?: string; message?: string } }
+  }
+  const status = e.status ?? e.response?.status
+  const code = e.code ?? e.response?.data?.code
+  const errMsg = String(e.message ?? e.response?.data?.message ?? '')
+
+  if (status === 401 || e.isAuthError === true) return true
+  if (code && AUTH_REJECTION_CODES.has(code)) return true
+
+  return /refresh token invalid|invalid or expired refresh token|revoked or expired|unauthorized|invalid_token|invalid token|token has expired|account_inactive|inactive or suspended|no token provided|user account not found/i.test(
+    errMsg,
+  )
+}
+
+let restoreSessionPromise: Promise<void> | null = null
+
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: getInitialAuthenticated(),
   isLoading: false,
   currentUser: getInitialUser(),
+  sessionExpiredMessage: null,
+
+  clearSessionExpiredMessage: () => set({ sessionExpiredMessage: null }),
 
   // ── login ──────────────────────────────────────────────────────────────────
   login: async (email, password, remember = true) => {
@@ -285,7 +327,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         mockStorage().setItem('dreamsky-authenticated', 'true')
         mockStorage().setItem('dreamsky-demo-role', demoUser.role)
         mockStorage().setItem('dreamsky-user', JSON.stringify(demoUser))
-        set({ currentUser: demoUser, isAuthenticated: true })
+        set({ currentUser: demoUser, isAuthenticated: true, sessionExpiredMessage: null })
         return true
       }
       const studentUser = getStudentLoginUser(email, password)
@@ -294,7 +336,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         mockStorage().setItem('dreamsky-authenticated', 'true')
         mockStorage().setItem('dreamsky-demo-role', 'student')
         mockStorage().setItem('dreamsky-user', JSON.stringify(studentUser))
-        set({ currentUser: studentUser, isAuthenticated: true })
+        set({ currentUser: studentUser, isAuthenticated: true, sessionExpiredMessage: null })
         return true
       }
       return false
@@ -309,10 +351,18 @@ export const useAuthStore = create<AuthState>((set) => ({
       })
       tokenStore.setAccess(accessToken)
       tokenStore.setRefresh(refreshToken)
-      localStorage.setItem('dreamsky-authenticated', 'true')
-      localStorage.setItem('dreamsky-user', JSON.stringify(user))
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('dreamsky-authenticated', 'true')
+        window.localStorage.setItem('dreamsky-user', JSON.stringify(user))
+      }
       const currentUser = toCurrentUser(user)
-      set({ currentUser, isAuthenticated: true, isLoading: false })
+      queryClient.clear()
+      set({
+        currentUser,
+        isAuthenticated: true,
+        isLoading: false,
+        sessionExpiredMessage: null,
+      })
       return true
     } catch (err) {
       set({ isLoading: false })
@@ -333,6 +383,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       }
     }
 
+    void queryClient.cancelQueries()
+    queryClient.clear()
     tokenStore.clearAll()
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('dreamsky-logged-out', 'true')
@@ -349,8 +401,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       window.sessionStorage.removeItem('dreamsky-refresh-token')
     }
 
-    set({ isAuthenticated: false })
-    window.location.href = '/login'
+    set({ isAuthenticated: false, isLoading: false, sessionExpiredMessage: null })
+    if (typeof window !== 'undefined' && import.meta.env.MODE !== 'test') {
+      window.location.href = '/login'
+    }
   },
 
   clearMustChangePassword: (newPassword?: string) => {
@@ -394,67 +448,101 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   // ── restoreSession (real mode: called once in App.tsx on mount) ────────────
   restoreSession: async () => {
-    const token = tokenStore.getAccess()
-    const storedUser = getInitialUser()
-    const isAuth = getInitialAuthenticated()
-
-    if (isMockMode()) {
-      if (isAuth) {
-        set({ currentUser: storedUser, isAuthenticated: true })
-      } else {
-        set({ isAuthenticated: false })
-      }
-      return
+    if (restoreSessionPromise) {
+      return restoreSessionPromise
     }
 
-    if (token) {
-      set({ isLoading: true })
-      try {
-        const user = await api.get<BackendUser>('/auth/me')
-        const currentUser = toCurrentUser(user)
-        localStorage.setItem('dreamsky-user', JSON.stringify(user))
-        localStorage.setItem('dreamsky-authenticated', 'true')
-        set({ currentUser, isAuthenticated: true, isLoading: false })
-        return
-      } catch (err: any) {
-        // Distinguish genuine auth rejection (401 / invalid token) from permission (403) or transient network/server errors
-        const status = err?.response?.status
-        const errMsg = String(err?.message || '')
-        const isAuthRejection =
-          status === 401 ||
-          errMsg.includes('Refresh token invalid') ||
-          errMsg.includes('Unauthorized') ||
-          errMsg.includes('INVALID_TOKEN') ||
-          errMsg.includes('ACCOUNT_INACTIVE') ||
-          errMsg.includes('inactive or suspended')
+    restoreSessionPromise = (async () => {
+      const token = tokenStore.getAccess()
+      const storedUser = getInitialUser()
+      const isAuth = getInitialAuthenticated()
 
-        if (isAuthRejection) {
-          console.warn('Real session rehydration failed (invalid or expired credentials), clearing credentials:', err)
-          tokenStore.clearAll()
-          localStorage.removeItem('dreamsky-authenticated')
-          localStorage.removeItem('dreamsky-user')
-          set({ isAuthenticated: false, isLoading: false })
+      if (isMockMode()) {
+        if (isAuth) {
+          set({ currentUser: storedUser, isAuthenticated: true })
+        } else {
+          set({ isAuthenticated: false })
+        }
+        return
+      }
+
+      if (token) {
+        set({ isLoading: true })
+        try {
+          const user = await api.get<BackendUser>('/auth/me')
+          const currentUser = toCurrentUser(user)
+          if (typeof window !== 'undefined') {
+            window.localStorage.setItem('dreamsky-user', JSON.stringify(user))
+            window.localStorage.setItem('dreamsky-authenticated', 'true')
+          }
+          set({
+            currentUser,
+            isAuthenticated: true,
+            isLoading: false,
+            sessionExpiredMessage: null,
+          })
+          return
+        } catch (err: unknown) {
+          if (isAuthRejectionError(err)) {
+            const expiredReason = 'Your session has expired. Please sign in again.'
+            clearAuthSession(expiredReason)
+            void queryClient.cancelQueries()
+            queryClient.clear()
+            set({
+              isAuthenticated: false,
+              isLoading: false,
+              sessionExpiredMessage: expiredReason,
+            })
+            return
+          }
+
+          // 403 Forbidden or transient network error (e.g. 502, 503, timeout, offline).
+          // Preserve credentials and fall back to cached session so valid logins are not lost on network hiccups or permission limits.
+          const errMsg = err instanceof Error ? err.message : String(err)
+          console.warn('Real session rehydration encountered non-fatal error, preserving credentials:', errMsg)
+          set({
+            currentUser: storedUser,
+            isAuthenticated: true,
+            isLoading: false,
+          })
           return
         }
-
-        // 403 Forbidden or transient network error (e.g. 502, 503, timeout, offline).
-        // Preserve credentials and fall back to cached session so valid logins are not lost on network hiccups or permission limits.
-        console.warn('Real session rehydration encountered non-fatal error, preserving credentials:', errMsg || status)
-        set({
-          currentUser: storedUser,
-          isAuthenticated: true,
-          isLoading: false,
-        })
-        return
       }
-    }
 
-    // In real mode, missing token means unauthenticated
-    tokenStore.clearAll()
-    localStorage.removeItem('dreamsky-authenticated')
-    localStorage.removeItem('dreamsky-user')
-    set({ isAuthenticated: false, isLoading: false })
+      // In real mode, missing token means unauthenticated
+      clearAuthSession()
+      set({ isAuthenticated: false, isLoading: false })
+    })().finally(() => {
+      restoreSessionPromise = null
+    })
+
+    return restoreSessionPromise
   },
 }))
+
+setAuthFailureHandler((reason) => {
+  void queryClient.cancelQueries()
+  queryClient.clear()
+  useAuthStore.setState({
+    isAuthenticated: false,
+    isLoading: false,
+    sessionExpiredMessage: reason || 'Your session has expired. Please sign in again.',
+  })
+})
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (isMockMode()) return
+    if (event.key === 'dreamsky-logged-out' && event.newValue === 'true') {
+      void queryClient.cancelQueries()
+      queryClient.clear()
+      useAuthStore.setState({ isAuthenticated: false, isLoading: false, sessionExpiredMessage: null })
+    } else if (event.key === 'dreamsky-access-token' && event.newValue === null && !tokenStore.getAccess()) {
+      void queryClient.cancelQueries()
+      queryClient.clear()
+      useAuthStore.setState({ isAuthenticated: false, isLoading: false })
+    }
+  })
+}
 
 export { demoPassword }

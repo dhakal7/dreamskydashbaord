@@ -112,6 +112,7 @@ const signAccessToken = (payload) => {
 const signRefreshToken = (payload) => {
     return jwt.sign(payload, getRefreshSecret(), {
         expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "30d",
+        jwtid: crypto.randomUUID(),
     });
 };
 

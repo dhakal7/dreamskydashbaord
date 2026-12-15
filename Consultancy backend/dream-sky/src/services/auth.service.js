@@ -141,13 +141,46 @@ const login = async ({ email, password }) => {
     };
 };
 
+const REFRESH_COALESCE_WINDOW_MS = 10 * 1000;
+const MAX_RECENT_ROTATIONS = 500;
+const recentRefreshRotations = new Map();
+const inFlightRefreshes = new Map();
+
+const pruneRecentRotations = (nowMs = Date.now()) => {
+    for (const [key, entry] of recentRefreshRotations.entries()) {
+        if (!entry || entry.expiresAtMs <= nowMs) {
+            recentRefreshRotations.delete(key);
+        }
+    }
+    while (recentRefreshRotations.size > MAX_RECENT_ROTATIONS) {
+        const oldestKey = recentRefreshRotations.keys().next().value;
+        if (!oldestKey) break;
+        recentRefreshRotations.delete(oldestKey);
+    }
+};
+
+const clearUserRotations = (userId) => {
+    if (!userId) return;
+    for (const [key, entry] of recentRefreshRotations.entries()) {
+        if (entry?.userId === userId) {
+            recentRefreshRotations.delete(key);
+        }
+    }
+};
+
+const _clearRefreshCoalesceCacheForTesting = () => {
+    recentRefreshRotations.clear();
+    inFlightRefreshes.clear();
+};
+
 /**
  * REFRESH TOKEN
  * Validates the refresh token, rotates it (issues new pair), invalidates old one.
- * Rotation means a compromised token can only be used once.
+ * Uses single-flight in-flight deduplication and a short 10s rotation coalescing
+ * window so concurrent multi-tab refreshes do not falsely invalidate a valid session.
  */
 const refreshToken = async ({ refreshToken: rawToken }) => {
-    // 1. Verify JWT signature and expiry
+    // 1. Always verify JWT signature and expiry first
     let decoded;
     try {
         decoded = verifyRefreshToken(rawToken);
@@ -155,29 +188,76 @@ const refreshToken = async ({ refreshToken: rawToken }) => {
         throw AppError.unauthorized("Invalid or expired refresh token.", "INVALID_REFRESH_TOKEN");
     }
 
-    // 2. Look up the stored hash
     const tokenHash = hashToken(rawToken);
-    const stored = await prisma.refreshToken.findUnique({ where: { tokenHash } });
 
-    if (!stored || stored.expiresAt < new Date())
-        throw AppError.unauthorized("Refresh token has been revoked or expired.", "INVALID_REFRESH_TOKEN");
+    // 2. Deduplicate exact concurrent requests for the same token hash
+    if (inFlightRefreshes.has(tokenHash)) {
+        return inFlightRefreshes.get(tokenHash);
+    }
 
-    // 3. Load the user
-    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-    if (!user || user.status !== "ACTIVE")
-        throw AppError.unauthorized("Account not found or inactive.", "ACCOUNT_INACTIVE");
+    // 3. Short bounded coalescing window for tabs racing a few ms/sec apart
+    const nowMs = Date.now();
+    pruneRecentRotations(nowMs);
+    const recentEntry = recentRefreshRotations.get(tokenHash);
+    if (recentEntry && recentEntry.expiresAtMs > nowMs && recentEntry.userId === decoded.userId) {
+        const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+        if (!user || user.status !== "ACTIVE") {
+            recentRefreshRotations.delete(tokenHash);
+            throw AppError.unauthorized("Account not found or inactive.", "ACCOUNT_INACTIVE");
+        }
+        return recentEntry.tokens;
+    }
 
-    // 4. Delete old token (rotation)
-    await prisma.refreshToken.delete({ where: { tokenHash } });
+    const rotationPromise = (async () => {
+        // 4. Look up the stored hash
+        const stored = await prisma.refreshToken.findUnique({ where: { tokenHash } });
 
-    // 5. Issue new token pair
-    const payload = buildTokenPayload(user);
-    const newAccessToken = signAccessToken(payload);
-    const newRefreshToken = signRefreshToken({ userId: user.id });
+        if (!stored || stored.expiresAt < new Date())
+            throw AppError.unauthorized("Refresh token has been revoked or expired.", "INVALID_REFRESH_TOKEN");
 
-    await storeRefreshToken(user.id, newRefreshToken);
+        // 5. Load the user
+        const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+        if (!user || user.status !== "ACTIVE")
+            throw AppError.unauthorized("Account not found or inactive.", "ACCOUNT_INACTIVE");
 
-    return { accessToken: newAccessToken, refreshToken: newRefreshToken };
+        // 6. Atomically consume old token (rotation) without P2025 crashes on concurrent delete
+        if (typeof prisma.refreshToken.deleteMany === "function") {
+            const deleted = await prisma.refreshToken.deleteMany({ where: { tokenHash } });
+            if (deleted && deleted.count === 0) {
+                const raced = recentRefreshRotations.get(tokenHash);
+                if (raced && raced.expiresAtMs > Date.now() && raced.userId === decoded.userId) {
+                    return raced.tokens;
+                }
+                throw AppError.unauthorized("Refresh token has been revoked or expired.", "INVALID_REFRESH_TOKEN");
+            }
+        } else {
+            await prisma.refreshToken.delete({ where: { tokenHash } });
+        }
+
+        // 7. Issue new token pair
+        const payload = buildTokenPayload(user);
+        const newAccessToken = signAccessToken(payload);
+        const newRefreshToken = signRefreshToken({ userId: user.id });
+
+        await storeRefreshToken(user.id, newRefreshToken);
+
+        const tokens = { accessToken: newAccessToken, refreshToken: newRefreshToken };
+        pruneRecentRotations();
+        recentRefreshRotations.set(tokenHash, {
+            userId: user.id,
+            tokens,
+            expiresAtMs: Date.now() + REFRESH_COALESCE_WINDOW_MS,
+        });
+
+        return tokens;
+    })();
+
+    inFlightRefreshes.set(tokenHash, rotationPromise);
+    try {
+        return await rotationPromise;
+    } finally {
+        inFlightRefreshes.delete(tokenHash);
+    }
 };
 
 /**
@@ -188,6 +268,13 @@ const refreshToken = async ({ refreshToken: rawToken }) => {
 const logout = async ({ refreshToken: rawToken }) => {
     if (!rawToken) return; // graceful � nothing to revoke
     const tokenHash = hashToken(rawToken);
+    recentRefreshRotations.delete(tokenHash);
+    try {
+        const decoded = verifyRefreshToken(rawToken);
+        if (decoded?.userId) clearUserRotations(decoded.userId);
+    } catch {
+        // Ignore expired/invalid token decode during logout
+    }
     await prisma.refreshToken.deleteMany({ where: { tokenHash } }).catch(() => {});
 };
 
@@ -274,6 +361,7 @@ const changePassword = async (userId, { currentPassword, newPassword }) => {
     });
 
     // Revoke all existing refresh tokens � forces re-login on all devices
+    clearUserRotations(userId);
     await prisma.refreshToken.deleteMany({ where: { userId } });
 };
 
@@ -378,4 +466,5 @@ module.exports = {
     updateMe,
     changePassword,
     activateStudentPortal,
+    _clearRefreshCoalesceCacheForTesting,
 };

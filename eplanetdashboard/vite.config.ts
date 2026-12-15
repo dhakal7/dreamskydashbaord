@@ -14,6 +14,7 @@ declare module 'vite' {
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  css: process.env.VITEST ? { postcss: { plugins: [] } } : undefined,
   test: {
     exclude: [...configDefaults.exclude, 'src/tests/production-cleanliness.test.mjs'],
   },

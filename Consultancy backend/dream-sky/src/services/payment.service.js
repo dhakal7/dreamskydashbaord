@@ -311,11 +311,15 @@ class PaymentService {
     const [missingStudents, paidStudents] = await Promise.all([
       prisma.student.findMany({
         where: {
-          ...studentWhere,
-          payments: { none: {} },
-          OR: [
-            { enrollments: { some: {} } },
-            { currentStage: 'ENROLLED' },
+          AND: [
+            studentWhere,
+            { payments: { none: {} } },
+            {
+              OR: [
+                { enrollments: { some: {} } },
+                { currentStage: 'ENROLLED' },
+              ],
+            },
           ],
         },
         select: {

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { LockKeyhole, Mail } from 'lucide-react'
+import { AlertTriangle, LockKeyhole, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useAuthStore, demoPassword } from '@/store/auth-store'
 import { dashboardPaths } from '@/lib/rbac'
 import { demoUsers } from '@/mock/current-user'
-import { isMockMode, tokenStore } from '@/lib/api-client'
+import { consumeSessionExpiredNotice, isMockMode, tokenStore } from '@/lib/api-client'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -17,9 +17,19 @@ export default function LoginPage() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const isLoading = useAuthStore((state) => state.isLoading)
   const login = useAuthStore((state) => state.login)
+  const storeExpiredMessage = useAuthStore((state) => state.sessionExpiredMessage)
+  const clearSessionExpiredMessage = useAuthStore((state) => state.clearSessionExpiredMessage)
+  const [notice, setNotice] = useState<string | null>(() => storeExpiredMessage ?? consumeSessionExpiredNotice())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(() => tokenStore.getRemember())
+
+  useEffect(() => {
+    if (storeExpiredMessage) {
+      setNotice(storeExpiredMessage)
+      consumeSessionExpiredNotice()
+    }
+  }, [storeExpiredMessage])
 
   if (isAuthenticated) {
     return <Navigate to={dashboardPaths[useAuthStore.getState().currentUser.role]} replace />
@@ -27,6 +37,8 @@ export default function LoginPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setNotice(null)
+    clearSessionExpiredMessage()
     try {
       const success = await login(email, password, remember)
       if (!success) {
@@ -59,6 +71,15 @@ export default function LoginPage() {
         </div>
 
         <form className="space-y-4" onSubmit={submit}>
+          {notice && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <span>{notice}</span>
+            </div>
+          )}
           <Input
             icon={<Mail />}
             type="email"

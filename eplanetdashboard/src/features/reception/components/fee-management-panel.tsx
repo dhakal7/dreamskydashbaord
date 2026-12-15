@@ -585,6 +585,9 @@ export function FeeManagementPanel() {
     setDeleteRecord(null)
   }
 
+  const hasUnverifiedPaymentState = !isMock && (isPaymentsLoading || isPaymentsError)
+  const unverifiedDisplayValue = isPaymentsError ? '—' : '…'
+
   return (
     <Card className="shadow-sm border-border/80">
       <CardHeader className="border-b border-border/60 pb-5">
@@ -665,10 +668,16 @@ export function FeeManagementPanel() {
                 </span>
               </div>
               <p className="mt-2 text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                NPR {stats.totalCollected.toLocaleString()}
+                {hasUnverifiedPaymentState ? unverifiedDisplayValue : `NPR ${stats.totalCollected.toLocaleString()}`}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                <span className="font-semibold text-foreground">{stats.fullyPaidCount}</span> fully paid accounts
+                {hasUnverifiedPaymentState ? (
+                  isPaymentsError ? 'Unable to load payment records' : 'Loading verified ledger…'
+                ) : (
+                  <>
+                    <span className="font-semibold text-foreground">{stats.fullyPaidCount}</span> fully paid accounts
+                  </>
+                )}
               </p>
             </div>
 
@@ -680,10 +689,16 @@ export function FeeManagementPanel() {
                 </span>
               </div>
               <p className="mt-2 text-xl font-bold tracking-tight text-amber-600 dark:text-amber-400">
-                NPR {stats.totalDue.toLocaleString()}
+                {hasUnverifiedPaymentState ? unverifiedDisplayValue : `NPR ${stats.totalDue.toLocaleString()}`}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                <span className="font-semibold text-foreground">{stats.dueCount + stats.unpaidCount}</span> pending balances
+                {hasUnverifiedPaymentState ? (
+                  isPaymentsError ? 'Unable to load pending balances' : 'Loading pending balances…'
+                ) : (
+                  <>
+                    <span className="font-semibold text-foreground">{stats.dueCount + stats.unpaidCount}</span> pending balances
+                  </>
+                )}
               </p>
             </div>
 
@@ -695,10 +710,18 @@ export function FeeManagementPanel() {
                 </span>
               </div>
               <p className="mt-2 text-xl font-bold tracking-tight text-foreground">
-                {combinedFees.length} <span className="text-xs font-normal text-muted-foreground">records</span>
+                {hasUnverifiedPaymentState ? (
+                  unverifiedDisplayValue
+                ) : (
+                  <>
+                    {combinedFees.length} <span className="text-xs font-normal text-muted-foreground">records</span>
+                  </>
+                )}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Active student fee schedules
+                {hasUnverifiedPaymentState
+                  ? (isPaymentsError ? 'Connection error' : 'Syncing fee schedules…')
+                  : 'Active student fee schedules'}
               </p>
             </div>
 
@@ -710,10 +733,18 @@ export function FeeManagementPanel() {
                 </span>
               </div>
               <p className="mt-2 text-xl font-bold tracking-tight text-sky-600 dark:text-sky-400">
-                {allTransactions.length} <span className="text-xs font-normal text-muted-foreground">receipts</span>
+                {hasUnverifiedPaymentState ? (
+                  unverifiedDisplayValue
+                ) : (
+                  <>
+                    {allTransactions.length} <span className="text-xs font-normal text-muted-foreground">receipts</span>
+                  </>
+                )}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground truncate">
-                NPR {totalTransactionAmount.toLocaleString()} total receipts
+                {hasUnverifiedPaymentState
+                  ? (isPaymentsError ? 'Connection error' : 'Syncing receipts…')
+                  : `NPR ${totalTransactionAmount.toLocaleString()} total receipts`}
               </p>
             </div>
           </div>
@@ -733,7 +764,10 @@ export function FeeManagementPanel() {
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs border-rose-300 bg-white hover:bg-rose-100 text-rose-800"
-                onClick={() => refetchPayments()}
+                onClick={() => {
+                  refetchPayments()
+                  refetchMissingEnrolled()
+                }}
               >
                 <RefreshCw className="size-3 mr-1" /> Retry Connection
               </Button>
@@ -859,6 +893,16 @@ export function FeeManagementPanel() {
                 <div className="flex flex-col items-center justify-center gap-2">
                   <RefreshCw className="size-5 animate-spin text-primary" />
                   <span>Loading verified payment records from database…</span>
+                </div>
+              </div>
+            ) : isPaymentsError && !isMock ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/60 py-10 text-center text-xs text-rose-900">
+                <div className="flex flex-col items-center justify-center gap-2 px-4">
+                  <AlertTriangle className="size-5 text-rose-600" />
+                  <span className="font-semibold">Failed to load verified payment records</span>
+                  <span className="text-rose-700 max-w-md">
+                    {paymentsError?.message || 'Unable to reach the payment server. Please retry or sign in again.'}
+                  </span>
                 </div>
               </div>
             ) : groupedFeeCards.length === 0 ? (
