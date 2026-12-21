@@ -26,6 +26,8 @@ router.use("/classes", require("./class.routes"));
 router.use("/events", require("./event.routes"));
 router.use("/partner-consultancies", require("./partner-consultancy.routes"));
 router.use("/payments", require("./payment.routes"));
+router.use("/test-bookings", require("./test-booking.routes"));
+router.use("/petty-cash", require("./petty-cash.routes"));
 
 
 // ─── M6: Notifications ────────────────────────────────────────────

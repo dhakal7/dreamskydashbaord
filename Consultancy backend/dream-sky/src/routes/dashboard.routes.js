@@ -13,6 +13,8 @@ const {
   getStaffReminders,
   updateStaffReminderConfig,
   sendStaffRemindersNow,
+  getSiteConfig,
+  updateSiteConfig,
 } = require("../controllers/dashboard.controller");
 
 const router = Router();
@@ -97,5 +99,19 @@ router.patch("/staff-monitoring/reminders/config", requireRole("SUPER_ADMIN"), u
  * Accessible by: SUPER_ADMIN, BRANCH_ADMIN
  */
 router.post("/staff-monitoring/reminders/send-now", requireRole("SUPER_ADMIN", "BRANCH_ADMIN"), sendStaffRemindersNow);
+
+/**
+ * GET /dashboard/site-config
+ * Returns full public landing page visibility setting & audit metadata.
+ * Accessible by: SUPER_ADMIN only
+ */
+router.get("/site-config", requireRole("SUPER_ADMIN"), getSiteConfig);
+
+/**
+ * PATCH /dashboard/site-config
+ * Toggles public landing page visibility ON/OFF.
+ * Accessible by: SUPER_ADMIN only
+ */
+router.patch("/site-config", requireRole("SUPER_ADMIN"), updateSiteConfig);
 
 module.exports = router;

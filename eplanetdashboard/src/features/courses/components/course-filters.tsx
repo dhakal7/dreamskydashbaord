@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { countries, courses } from '@/mock'
+import { courses } from '@/mock'
+import { useCountryOptions } from '@/hooks/use-universities'
+import { getCountryFlag } from '@/lib/country-flags'
 import type { StudyLevel } from '@/types'
 
 export interface CourseFilters {
@@ -36,12 +38,19 @@ interface CourseFiltersBarProps {
 }
 
 export function CourseFiltersBar({ filters, onChange }: CourseFiltersBarProps) {
+  const { countries: configuredCountries } = useCountryOptions()
   const isFiltered = JSON.stringify(filters) !== JSON.stringify(defaultCourseFilters)
 
   const uniqueCountries = useMemo(() => {
-    const countrySet = new Set(courses.map((c) => c.countryName))
-    return Array.from(countrySet).sort()
-  }, [])
+    const map = new Map<string, string>()
+    for (const c of configuredCountries) map.set(c.name, c.flag)
+    for (const c of courses) {
+      if (c.countryName && !map.has(c.countryName)) {
+        map.set(c.countryName, getCountryFlag(c.countryName))
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [configuredCountries])
 
   const uniqueFields = useMemo(() => {
     const fieldSet = new Set(courses.map((c) => c.field))
@@ -78,14 +87,11 @@ export function CourseFiltersBar({ filters, onChange }: CourseFiltersBarProps) {
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Countries</SelectItem>
-          {uniqueCountries.map((c) => {
-            const country = countries.find((co) => co.name === c)
-            return (
-              <SelectItem key={c} value={c}>
-                {country?.flag} {c}
-              </SelectItem>
-            )
-          })}
+          {uniqueCountries.map(([name, flag]) => (
+            <SelectItem key={name} value={name}>
+              {flag} {name}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
 

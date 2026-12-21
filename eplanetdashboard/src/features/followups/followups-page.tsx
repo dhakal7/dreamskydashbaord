@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { Calendar, Clock, Table2, Plus, Phone, Mail, MessageSquare, User, BellOff } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
-import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DataTable } from '@/components/shared/data-table'
@@ -25,11 +24,12 @@ import { TimelineView } from './components/timeline-view'
 
 type ViewMode = 'calendar' | 'timeline' | 'list'
 
-const channelIcons = {
+const channelIcons: Record<FollowUp['channel'], typeof Phone> = {
   call: Phone,
   email: Mail,
   whatsapp: MessageSquare,
   in_person: User,
+  meeting: User,
   sms: MessageSquare,
 }
 
@@ -42,6 +42,7 @@ export function resolveFollowUpStatus(nextFollowUpAt?: string | null, now = new 
 
 export default function FollowUpsPage() {
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const mockFollowUps = useFollowUpsStore((s) => s.followUps)
   const currentUser = useAuthStore((s) => s.currentUser)
 
@@ -76,9 +77,18 @@ export default function FollowUpsPage() {
       })
     : mockFollowUps
 
+  const rawStatus = searchParams.get('status')
+  const initialStatus =
+    rawStatus === 'pending' || rawStatus === 'completed' || rawStatus === 'missed'
+      ? rawStatus
+      : 'all'
+
   const [view, setView] = useState<ViewMode>('calendar')
   const [scopeFilter, setScopeFilter] = useState<'all' | 'front_desk' | 'counselor'>('all')
-  const [filters, setFilters] = useState<FollowUpFilters>(defaultFollowUpFilters)
+  const [filters, setFilters] = useState<FollowUpFilters>({
+    ...defaultFollowUpFilters,
+    status: initialStatus,
+  })
   const [selectedFollowUp, setSelectedFollowUp] = useState<FollowUp | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -93,8 +103,8 @@ export default function FollowUpsPage() {
     return map
   }, [])
 
-  // Filtered followups
-  const filtered = useMemo(() => {
+  // Scoped base list (before status filter so clicking a status card never zeros siblings)
+  const scopedFollowUps = useMemo(() => {
     const q = filters.search.trim().toLowerCase()
     const isAdmin = currentUser.role === 'super_admin' || currentUser.role === 'branch_admin'
     return visibleFollowUps(currentUser, followUps, { verifiedBranchScopedApi: !isMockMode() }).filter((f) => {
@@ -103,18 +113,30 @@ export default function FollowUpsPage() {
         if (scopeFilter === 'counselor' && f.authorRole === 'FRONT_DESK') return false
       }
       if (q && !`${f.studentName} ${f.reminder} ${f.counselorName}`.toLowerCase().includes(q)) return false
-      if (filters.status !== 'all' && f.status !== filters.status) return false
       if (filters.priority !== 'all' && f.priority !== filters.priority) return false
       if (filters.counselorId !== 'all' && f.counselorId !== filters.counselorId) return false
       if (filters.channel !== 'all' && f.channel !== filters.channel) return false
       return true
     })
-  }, [currentUser, followUps, filters, scopeFilter])
+  }, [currentUser, followUps, filters.search, filters.priority, filters.counselorId, filters.channel, scopeFilter])
 
-  // Count summaries
-  const pendingCount = filtered.filter((f) => f.status === 'pending').length
-  const completedCount = filtered.filter((f) => f.status === 'completed').length
-  const missedCount = filtered.filter((f) => f.status === 'missed').length
+  // Filtered followups
+  const filtered = useMemo(() => {
+    if (filters.status === 'all') return scopedFollowUps
+    return scopedFollowUps.filter((f) => f.status === filters.status)
+  }, [scopedFollowUps, filters.status])
+
+  // Count summaries from unfiltered-by-status base list
+  const pendingCount = scopedFollowUps.filter((f) => f.status === 'pending').length
+  const completedCount = scopedFollowUps.filter((f) => f.status === 'completed').length
+  const missedCount = scopedFollowUps.filter((f) => f.status === 'missed').length
+
+  const toggleStatusCard = (status: 'pending' | 'completed' | 'missed') => {
+    setFilters((prev) => ({
+      ...prev,
+      status: prev.status === status ? 'all' : status,
+    }))
+  }
 
   const handleOpenDetail = (fu: FollowUp) => {
     setSelectedFollowUp(fu)
@@ -235,22 +257,50 @@ export default function FollowUpsPage() {
 
       {/* Metrics Cards */}
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        <Card className="p-3.5 shadow-soft">
+        <button
+          type="button"
+          onClick={() => setFilters((prev) => ({ ...prev, status: 'all' }))}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left shadow-soft transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            filters.status === 'all' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Total Reminders</p>
-          <p className="mt-1 text-xl font-semibold font-tabular">{filtered.length}</p>
-        </Card>
-        <Card className="p-3.5 shadow-soft">
+          <p className="mt-1 text-xl font-semibold font-tabular">{scopedFollowUps.length}</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStatusCard('pending')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left shadow-soft transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            filters.status === 'pending' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Pending</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-warning-600">{pendingCount}</p>
-        </Card>
-        <Card className="p-3.5 shadow-soft">
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStatusCard('completed')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left shadow-soft transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            filters.status === 'completed' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Completed</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-emerald-600">{completedCount}</p>
-        </Card>
-        <Card className="p-3.5 shadow-soft">
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStatusCard('missed')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left shadow-soft transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            filters.status === 'missed' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Missed</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-danger-600">{missedCount}</p>
-        </Card>
+        </button>
       </div>
 
       {/* Segmented Calendar Views for Administrators */}

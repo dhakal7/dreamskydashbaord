@@ -63,7 +63,13 @@ router.delete(
     visaController.remove
 );
 
-// ─── Status change ────────────────────────────────────────────────────────────
+// ─── Status & checklist change ───────────────────────────────────────────────
+router.patch(
+    "/:id/checklist",
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR"),
+    visaController.updateChecklist
+);
+
 router.patch(
     "/:id/status",
     requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR"),

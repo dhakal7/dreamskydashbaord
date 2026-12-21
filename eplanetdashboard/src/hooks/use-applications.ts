@@ -54,9 +54,23 @@ export function useCreateApplication() {
 export function useChangeApplicationStatus() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, status, rejectionReason, notes }: { id: string; status: string; rejectionReason?: string; notes?: string }) => {
+    mutationFn: ({
+      id,
+      status,
+      rejectionReason,
+      notes,
+      deferredToIntake,
+      withdrawnReason,
+    }: {
+      id: string
+      status: string
+      rejectionReason?: string
+      notes?: string
+      deferredToIntake?: string
+      withdrawnReason?: string
+    }) => {
       if (isMockMode()) return Promise.resolve(null as never)
-      return applicationApi.changeStatus(id, status, { rejectionReason, notes })
+      return applicationApi.changeStatus(id, status, { rejectionReason, notes, deferredToIntake, withdrawnReason })
     },
     onSuccess: (_d, { id }) => {
       qc.invalidateQueries({ queryKey: applicationKeys.detail(id) })

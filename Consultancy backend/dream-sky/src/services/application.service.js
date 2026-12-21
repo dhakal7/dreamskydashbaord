@@ -3,13 +3,40 @@ const AppError = require("../utils/apiError");
 
 // ─── Status transition rules ─────────────────────────────────────────────────
 const ALLOWED_TRANSITIONS = {
-    DRAFT: ["SUBMITTED", "UNDER_REVIEW", "WITHDRAWN", "REJECTED"],
-    SUBMITTED: ["UNDER_REVIEW", "WITHDRAWN", "REJECTED"],
+    DRAFT: ["SUBMITTED", "UNDER_REVIEW", "DEFERRED", "WITHDRAWN", "REJECTED"],
+    SUBMITTED: ["UNDER_REVIEW", "DEFERRED", "WITHDRAWN", "REJECTED"],
     UNDER_REVIEW: ["ACCEPTED", "REJECTED", "DEFERRED", "WITHDRAWN"],
     DEFERRED: ["SUBMITTED", "UNDER_REVIEW", "ACCEPTED", "WITHDRAWN"],
-    ACCEPTED: ["WITHDRAWN"],
+    ACCEPTED: ["DEFERRED", "WITHDRAWN"],
     REJECTED: ["SUBMITTED", "UNDER_REVIEW"],
     WITHDRAWN: ["DRAFT", "SUBMITTED"],
+};
+
+const extractLegacyRejectionReason = (notes) => {
+    if (typeof notes !== "string" || !notes.trim()) return null;
+    const matches = [...notes.matchAll(/\[REJECTION\]\s*(.+)$/gim)];
+    if (matches.length === 0) return null;
+    const last = matches[matches.length - 1][1]?.trim();
+    return last || null;
+};
+
+const formatApplication = (app) => {
+    if (!app) return null;
+    return {
+        ...app,
+        deferredToIntake:
+            typeof app.deferredToIntake === "string" && app.deferredToIntake.trim()
+                ? app.deferredToIntake.trim()
+                : null,
+        rejectionReason:
+            (typeof app.rejectionReason === "string" && app.rejectionReason.trim()
+                ? app.rejectionReason.trim()
+                : null) || extractLegacyRejectionReason(app.notes),
+        withdrawnReason:
+            typeof app.withdrawnReason === "string" && app.withdrawnReason.trim()
+                ? app.withdrawnReason.trim()
+                : null,
+    };
 };
 
 const STUDENT_AUTHZ_SELECT = {
@@ -137,7 +164,7 @@ const assertStudentApplicationAccess = (student, currentUser, action = "access")
 
 const includeRelations = {
     student: { select: { id: true, firstName: true, lastName: true, email: true } },
-    university: { select: { id: true, name: true } },
+    university: { select: { id: true, name: true, country: { select: { id: true, name: true } } } },
     course: { select: { id: true, name: true, level: true } },
     offers: true,
     visaCase: { select: { id: true, status: true } },
@@ -164,7 +191,7 @@ const createApplication = async (data, currentUser = null) => {
     const course = await prisma.course.findUnique({ where: { id: data.courseId }, select: { id: true } });
     if (!course) throw AppError.notFound("Course not found.", "COURSE_NOT_FOUND");
 
-    return prisma.application.create({
+    const created = await prisma.application.create({
         data: {
             studentId: data.studentId,
             universityId: data.universityId,
@@ -177,6 +204,7 @@ const createApplication = async (data, currentUser = null) => {
         },
         include: includeRelations,
     });
+    return formatApplication(created);
 };
 
 // ─── GET ONE ──────────────────────────────────────────────────────────────────
@@ -205,7 +233,7 @@ const getApplicationById = async (id, currentUser = null) => {
     if (!app) throw AppError.notFound("Application not found.", "APPLICATION_NOT_FOUND");
 
     assertStudentApplicationAccess(app.student, currentUser, "view");
-    return app;
+    return formatApplication(app);
 };
 
 // ─── LIST / FILTER ────────────────────────────────────────────────────────────
@@ -228,7 +256,7 @@ const listApplications = async (query, currentUser = null) => {
             where,
             include: {
                 student: { select: { id: true, firstName: true, lastName: true } },
-                university: { select: { id: true, name: true } },
+                university: { select: { id: true, name: true, country: { select: { id: true, name: true } } } },
                 course: { select: { id: true, name: true, level: true } },
                 offers: { select: { id: true, type: true, details: true, receivedAt: true } },
                 visaCase: { select: { id: true, status: true } },
@@ -241,7 +269,7 @@ const listApplications = async (query, currentUser = null) => {
     ]);
 
     return {
-        applications,
+        applications: applications.map(formatApplication),
         pagination: { page: pageNum, limit: pageSize, total, totalPages: Math.ceil(total / pageSize) },
     };
 };
@@ -270,12 +298,13 @@ const updateApplication = async (id, data, currentUser = null) => {
         update.courseId = data.courseId;
     }
 
-    return prisma.application.update({ where: { id }, data: update, include: includeRelations });
+    const updatedApp = await prisma.application.update({ where: { id }, data: update, include: includeRelations });
+    return formatApplication(updatedApp);
 };
 
 // ─── CHANGE STATUS ────────────────────────────────────────────────────────────
 const changeStatus = async (id, payload = {}, currentUser = null) => {
-    const { status, rejectionReason, notes } = payload;
+    const { status, rejectionReason, notes, deferredToIntake, newIntake, withdrawnReason } = payload;
     if (!currentUser) {
         throw AppError.unauthorized("Authentication required.", "UNAUTHORIZED");
     }
@@ -288,26 +317,55 @@ const changeStatus = async (id, payload = {}, currentUser = null) => {
 
     assertStudentApplicationAccess(existing.student, currentUser, "update");
 
-    if (existing.status === status) {
-        return existing;
+    if (existing.status === status && status !== "DEFERRED") {
+        return formatApplication(existing);
     }
 
-    const allowed = ALLOWED_TRANSITIONS[existing.status] || [];
-    if (!allowed.includes(status))
-        throw AppError.badRequest(
-            `Cannot move from ${existing.status} to ${status}. Allowed: ${allowed.join(", ") || "none (terminal)"}`,
-            "INVALID_STATUS_TRANSITION"
-        );
+    if (existing.status !== status) {
+        const allowed = ALLOWED_TRANSITIONS[existing.status] || [];
+        if (!allowed.includes(status))
+            throw AppError.badRequest(
+                `Cannot move from ${existing.status} to ${status}. Allowed: ${allowed.join(", ") || "none (terminal)"}`,
+                "INVALID_STATUS_TRANSITION"
+            );
+    }
 
     const update = { status };
     if ((status === "SUBMITTED" || status === "UNDER_REVIEW") && !existing.submittedAt) {
         update.submittedAt = new Date();
     }
+    let trimmedDeferredIntake = null;
+    if (status === "DEFERRED") {
+        trimmedDeferredIntake = (deferredToIntake || newIntake || "").trim();
+        if (!trimmedDeferredIntake) {
+            throw AppError.badRequest("A new intake is required when deferring an application.", "MISSING_DEFERRED_INTAKE");
+        }
+        update.deferredToIntake = trimmedDeferredIntake;
+        update.intake = trimmedDeferredIntake;
+        if (notes && notes.trim()) {
+            update.notes = existing.notes
+                ? `${existing.notes}\n[DEFERRED -> ${trimmedDeferredIntake}] ${notes.trim()}`
+                : `[DEFERRED -> ${trimmedDeferredIntake}] ${notes.trim()}`;
+        }
+    }
+    let trimmedWithdrawnReason = null;
+    if (status === "WITHDRAWN") {
+        trimmedWithdrawnReason = (withdrawnReason || notes || "").trim() || null;
+        update.withdrawnAt = new Date();
+        update.withdrawnReason = trimmedWithdrawnReason;
+        if (trimmedWithdrawnReason) {
+            update.notes = existing.notes
+                ? `${existing.notes}\n[WITHDRAWN] ${trimmedWithdrawnReason}`
+                : `[WITHDRAWN] ${trimmedWithdrawnReason}`;
+        }
+    }
     if (status === "REJECTED") {
         const reasonText = [rejectionReason, notes].filter(Boolean).join(" - ").trim();
-        if (reasonText) {
-            update.notes = existing.notes ? `${existing.notes}\n[REJECTION] ${reasonText}` : `[REJECTION] ${reasonText}`;
+        if (!reasonText) {
+            throw AppError.badRequest("A valid rejection reason is required when rejecting an application.", "VALIDATION_ERROR");
         }
+        update.rejectionReason = reasonText;
+        update.notes = existing.notes ? `${existing.notes}\n[REJECTION] ${reasonText}` : `[REJECTION] ${reasonText}`;
     }
 
     const updated = await prisma.application.update({ where: { id }, data: update, include: includeRelations });
@@ -325,6 +383,32 @@ const changeStatus = async (id, payload = {}, currentUser = null) => {
             newValue: status,
         },
     }).catch(() => {});
+
+    if (status === "DEFERRED" && trimmedDeferredIntake) {
+        await prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Application",
+                entityId: id,
+                field: "deferredToIntake",
+                oldValue: existing.intake || null,
+                newValue: trimmedDeferredIntake,
+            },
+        }).catch(() => {});
+    }
+
+    if (status === "WITHDRAWN" && trimmedWithdrawnReason) {
+        await prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Application",
+                entityId: id,
+                field: "withdrawnReason",
+                oldValue: null,
+                newValue: trimmedWithdrawnReason,
+            },
+        }).catch(() => {});
+    }
 
     if (status === "REJECTED" && (rejectionReason || notes)) {
         await prisma.auditLog.create({
@@ -365,7 +449,7 @@ const changeStatus = async (id, payload = {}, currentUser = null) => {
         }
     }
 
-    return updated;
+    return formatApplication(updated);
 };
 
 // ─── RECORD OFFER ─────────────────────────────────────────────────────────────
@@ -475,4 +559,6 @@ module.exports = {
     assertStudentApplicationAccess,
     buildApplicationScopeWhere,
     resolveStudentBranchId,
+    extractLegacyRejectionReason,
+    formatApplication,
 };

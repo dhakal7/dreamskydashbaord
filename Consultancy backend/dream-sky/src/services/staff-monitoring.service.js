@@ -243,100 +243,100 @@ async function getAdminMonitoringData(currentUser, options = {}) {
   const nonLeadFollowUpPromise =
     typeof prismaClient.student?.findMany === "function"
       ? prismaClient.student.findMany({
-          where: {
-            ...studentBranchFilter,
-            isActive: true,
-            currentStage: { notIn: ["LEAD", "PROSPECT"] },
-            communicationLogs: {
-              some: { nextFollowUpAt: { lt: now } },
-            },
+        where: {
+          ...studentBranchFilter,
+          isActive: true,
+          currentStage: { notIn: ["LEAD", "PROSPECT"] },
+          communicationLogs: {
+            some: { nextFollowUpAt: { lt: now } },
           },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            currentStage: true,
-            assignedCounselorId: true,
-            assignedCounselor: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
-            academicBackground: true,
-            communicationLogs: {
-              select: {
-                id: true,
-                createdAt: true,
-                nextFollowUpAt: true,
-                authorId: true,
-                author: { select: { id: true, firstName: true, lastName: true, email: true } },
-              },
-              orderBy: { createdAt: "desc" },
-              take: 5,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          currentStage: true,
+          assignedCounselorId: true,
+          assignedCounselor: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
+          academicBackground: true,
+          communicationLogs: {
+            select: {
+              id: true,
+              createdAt: true,
+              nextFollowUpAt: true,
+              authorId: true,
+              author: { select: { id: true, firstName: true, lastName: true, email: true } },
             },
+            orderBy: { createdAt: "desc" },
+            take: 5,
           },
-        })
+        },
+      })
       : Promise.resolve([]);
 
   const nonLeadAppointmentsPromise =
     typeof prismaClient.appointment?.findMany === "function"
       ? prismaClient.appointment.findMany({
-          where: {
-            status: "SCHEDULED",
-            datetime: { lt: now },
-            student: {
-              isActive: true,
-              currentStage: { notIn: ["LEAD", "PROSPECT"] },
-              ...studentBranchFilter,
+        where: {
+          status: "SCHEDULED",
+          datetime: { lt: now },
+          student: {
+            isActive: true,
+            currentStage: { notIn: ["LEAD", "PROSPECT"] },
+            ...studentBranchFilter,
+          },
+        },
+        select: {
+          id: true,
+          datetime: true,
+          counselorId: true,
+          type: true,
+          counselor: { select: { id: true, firstName: true, lastName: true, email: true } },
+          student: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              currentStage: true,
+              assignedCounselorId: true,
+              assignedCounselor: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
+              academicBackground: true,
             },
           },
-          select: {
-            id: true,
-            datetime: true,
-            counselorId: true,
-            type: true,
-            counselor: { select: { id: true, firstName: true, lastName: true, email: true } },
-            student: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                currentStage: true,
-                assignedCounselorId: true,
-                assignedCounselor: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
-                academicBackground: true,
-              },
-            },
-          },
-        })
+        },
+      })
       : Promise.resolve([]);
 
   const activeClassesPromise =
     typeof prismaClient.class?.findMany === "function"
       ? prismaClient.class.findMany({
-          where: {
-            isActive: true,
-            ...(scopedBranchId
-              ? {
-                  OR: [
-                    { branchId: scopedBranchId },
-                    { teacher: { branchId: scopedBranchId } },
-                  ],
-                }
-              : {}),
+        where: {
+          isActive: true,
+          ...(scopedBranchId
+            ? {
+              OR: [
+                { branchId: scopedBranchId },
+                { teacher: { branchId: scopedBranchId } },
+              ],
+            }
+            : {}),
+        },
+        select: {
+          id: true,
+          name: true,
+          subject: true,
+          branchId: true,
+          teacherId: true,
+          createdAt: true,
+          teacher: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
+          enrollments: { select: { id: true }, take: 1 },
+          attendanceRecords: {
+            select: { date: true },
+            orderBy: { date: "desc" },
+            take: 1,
           },
-          select: {
-            id: true,
-            name: true,
-            subject: true,
-            branchId: true,
-            teacherId: true,
-            createdAt: true,
-            teacher: { select: { id: true, firstName: true, lastName: true, email: true, branchId: true } },
-            enrollments: { select: { id: true }, take: 1 },
-            attendanceRecords: {
-              select: { date: true },
-              orderBy: { date: "desc" },
-              take: 1,
-            },
-          },
-        })
+        },
+      })
       : Promise.resolve([]);
 
   const [trashCount, nonLeadStudentsWithFollowUps, nonLeadMissedAppts, activeClasses] = await Promise.all([
@@ -632,11 +632,11 @@ async function syncOverdueAlertsToAdmins(options = {}) {
       role: { in: ["SUPER_ADMIN", "BRANCH_ADMIN"] },
       ...(options.branchId
         ? {
-            OR: [
-              { role: "SUPER_ADMIN" },
-              { role: "BRANCH_ADMIN", branchId: options.branchId },
-            ],
-          }
+          OR: [
+            { role: "SUPER_ADMIN" },
+            { role: "BRANCH_ADMIN", branchId: options.branchId },
+          ],
+        }
         : {}),
     },
     select: { id: true, email: true, firstName: true, lastName: true, role: true, branchId: true },
@@ -735,7 +735,7 @@ async function syncOverdueAlertsToAdmins(options = {}) {
           subject: `DreamSky CRM Alert: ${relevantTasks.length} Overdue Staff Task${relevantTasks.length === 1 ? "" : "s"} (${todayKey})`,
           body: `Hello ${adminName},\n\nThe following staff follow-ups or tasks are currently overdue:\n\n${topLines}${moreCount}\n\nOpen Staff Monitoring in your DreamSky CRM dashboard to review details.\n`,
         })
-      ).catch(() => {});
+      ).catch(() => { });
       emailsSent++;
     }
   }
@@ -859,124 +859,124 @@ async function getStaffDailyWork(currentUser, query = {}, options = {}) {
   ] = await Promise.all([
     prismaClient.communicationLog?.findMany
       ? prismaClient.communicationLog.findMany({
-          where: { authorId: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
-          select: {
-            id: true,
-            authorId: true,
-            channel: true,
-            content: true,
-            createdAt: true,
-            student: { select: { id: true, firstName: true, lastName: true } },
-          },
-          orderBy: { createdAt: "desc" },
-        })
+        where: { authorId: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
+        select: {
+          id: true,
+          authorId: true,
+          channel: true,
+          content: true,
+          createdAt: true,
+          student: { select: { id: true, firstName: true, lastName: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
       : Promise.resolve([]),
     prismaClient.pipelineStageHistory?.findMany
       ? prismaClient.pipelineStageHistory.findMany({
-          where: { changedById: { in: staffIds }, changedAt: { gte: startUtc, lt: endUtc } },
-          select: {
-            id: true,
-            changedById: true,
-            stage: true,
-            changedAt: true,
-            reasonCode: true,
-            student: { select: { id: true, firstName: true, lastName: true, createdAt: true } },
-          },
-          orderBy: { changedAt: "desc" },
-        })
+        where: { changedById: { in: staffIds }, changedAt: { gte: startUtc, lt: endUtc } },
+        select: {
+          id: true,
+          changedById: true,
+          stage: true,
+          changedAt: true,
+          reasonCode: true,
+          student: { select: { id: true, firstName: true, lastName: true, createdAt: true } },
+        },
+        orderBy: { changedAt: "desc" },
+      })
       : Promise.resolve([]),
     prismaClient.appointment?.findMany
       ? prismaClient.appointment.findMany({
-          where: {
-            counselorId: { in: staffIds },
-            OR: [
-              { updatedAt: { gte: startUtc, lt: endUtc } },
-              { createdAt: { gte: startUtc, lt: endUtc } },
-            ],
-          },
-          select: {
-            id: true,
-            counselorId: true,
-            status: true,
-            type: true,
-            datetime: true,
-            createdAt: true,
-            updatedAt: true,
-            student: { select: { id: true, firstName: true, lastName: true } },
-          },
-          orderBy: { updatedAt: "desc" },
-        })
+        where: {
+          counselorId: { in: staffIds },
+          OR: [
+            { updatedAt: { gte: startUtc, lt: endUtc } },
+            { createdAt: { gte: startUtc, lt: endUtc } },
+          ],
+        },
+        select: {
+          id: true,
+          counselorId: true,
+          status: true,
+          type: true,
+          datetime: true,
+          createdAt: true,
+          updatedAt: true,
+          student: { select: { id: true, firstName: true, lastName: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+      })
       : Promise.resolve([]),
     prismaClient.document?.findMany
       ? prismaClient.document.findMany({
-          where: {
-            OR: [
-              { uploadedById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
-              { verifiedById: { in: staffIds }, updatedAt: { gte: startUtc, lt: endUtc } },
-              { reviewedById: { in: staffIds }, reviewedAt: { gte: startUtc, lt: endUtc } },
-            ],
-          },
-          select: {
-            id: true,
-            type: true,
-            status: true,
-            uploadedById: true,
-            verifiedById: true,
-            reviewedById: true,
-            createdAt: true,
-            updatedAt: true,
-            reviewedAt: true,
-            student: { select: { id: true, firstName: true, lastName: true } },
-          },
-        })
+        where: {
+          OR: [
+            { uploadedById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
+            { verifiedById: { in: staffIds }, updatedAt: { gte: startUtc, lt: endUtc } },
+            { reviewedById: { in: staffIds }, reviewedAt: { gte: startUtc, lt: endUtc } },
+          ],
+        },
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          uploadedById: true,
+          verifiedById: true,
+          reviewedById: true,
+          createdAt: true,
+          updatedAt: true,
+          reviewedAt: true,
+          student: { select: { id: true, firstName: true, lastName: true } },
+        },
+      })
       : Promise.resolve([]),
     prismaClient.attendanceRecord?.findMany
       ? prismaClient.attendanceRecord.findMany({
-          where: { markedById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
-          select: {
-            id: true,
-            classId: true,
-            markedById: true,
-            createdAt: true,
-            class: { select: { id: true, name: true } },
-          },
-        })
+        where: { markedById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
+        select: {
+          id: true,
+          classId: true,
+          markedById: true,
+          createdAt: true,
+          class: { select: { id: true, name: true } },
+        },
+      })
       : Promise.resolve([]),
     prismaClient.classContent?.findMany
       ? prismaClient.classContent.findMany({
-          where: { createdById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
-          select: {
-            id: true,
-            classId: true,
-            title: true,
-            type: true,
-            createdById: true,
-            createdAt: true,
-            class: { select: { id: true, name: true } },
-          },
-        })
+        where: { createdById: { in: staffIds }, createdAt: { gte: startUtc, lt: endUtc } },
+        select: {
+          id: true,
+          classId: true,
+          title: true,
+          type: true,
+          createdById: true,
+          createdAt: true,
+          class: { select: { id: true, name: true } },
+        },
+      })
       : Promise.resolve([]),
     prismaClient.auditLog?.findMany
       ? prismaClient.auditLog.findMany({
-          where: { actorId: { in: staffIds }, timestamp: { gte: startUtc, lt: endUtc } },
-          select: {
-            id: true,
-            actorId: true,
-            entity: true,
-            entityId: true,
-            field: true,
-            oldValue: true,
-            newValue: true,
-            timestamp: true,
-          },
-          orderBy: { timestamp: "desc" },
-        })
+        where: { actorId: { in: staffIds }, timestamp: { gte: startUtc, lt: endUtc } },
+        select: {
+          id: true,
+          actorId: true,
+          entity: true,
+          entityId: true,
+          field: true,
+          oldValue: true,
+          newValue: true,
+          timestamp: true,
+        },
+        orderBy: { timestamp: "desc" },
+      })
       : Promise.resolve([]),
     prismaClient.class?.findMany
       ? prismaClient.class.findMany({
-          where: { teacherId: { in: staffIds }, isActive: true },
-          select: { id: true, teacherId: true },
-        })
+        where: { teacherId: { in: staffIds }, isActive: true },
+        select: { id: true, teacherId: true },
+      })
       : Promise.resolve([]),
     getAdminMonitoringData(currentUser, { branchId: scopedBranchId, prismaClient }),
   ]);
@@ -1523,82 +1523,82 @@ async function getStaffPerformance(currentUser, query = {}, options = {}) {
     }),
     prismaClient.referralAgentProfile?.findMany
       ? prismaClient.referralAgentProfile.findMany({
-          where: { userId: { in: staffIds } },
-          select: {
-            userId: true,
-            referrals: {
-              where: { isActive: true, ...(range === "all" ? {} : { createdAt: dateFilter }) },
-              select: { id: true, currentStage: true },
-            },
+        where: { userId: { in: staffIds } },
+        select: {
+          userId: true,
+          referrals: {
+            where: { isActive: true, ...(range === "all" ? {} : { createdAt: dateFilter }) },
+            select: { id: true, currentStage: true },
           },
-        })
+        },
+      })
       : Promise.resolve([]),
     prismaClient.communicationLog?.findMany
       ? prismaClient.communicationLog.findMany({
-          where: { authorId: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
-          select: { id: true, authorId: true },
-        })
+        where: { authorId: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
+        select: { id: true, authorId: true },
+      })
       : Promise.resolve([]),
     prismaClient.pipelineStageHistory?.findMany
       ? prismaClient.pipelineStageHistory.findMany({
-          where: { changedById: { in: staffIds }, ...(range === "all" ? {} : { changedAt: dateFilter }) },
-          select: {
-            id: true,
-            changedById: true,
-            stage: true,
-            changedAt: true,
-            student: { select: { id: true, createdAt: true } },
-          },
-        })
+        where: { changedById: { in: staffIds }, ...(range === "all" ? {} : { changedAt: dateFilter }) },
+        select: {
+          id: true,
+          changedById: true,
+          stage: true,
+          changedAt: true,
+          student: { select: { id: true, createdAt: true } },
+        },
+      })
       : Promise.resolve([]),
     prismaClient.appointment?.findMany
       ? prismaClient.appointment.findMany({
-          where: { counselorId: { in: staffIds }, ...(range === "all" ? {} : { datetime: dateFilter }) },
-          select: { id: true, counselorId: true, status: true, datetime: true },
-        })
+        where: { counselorId: { in: staffIds }, ...(range === "all" ? {} : { datetime: dateFilter }) },
+        select: { id: true, counselorId: true, status: true, datetime: true },
+      })
       : Promise.resolve([]),
     prismaClient.document?.findMany
       ? prismaClient.document.findMany({
-          where: {
-            OR: [
-              { uploadedById: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
-              { verifiedById: { in: staffIds }, ...(range === "all" ? {} : { updatedAt: dateFilter }) },
-              { reviewedById: { in: staffIds }, ...(range === "all" ? {} : { reviewedAt: dateFilter }) },
-            ],
-          },
-          select: { id: true, uploadedById: true, verifiedById: true, reviewedById: true },
-        })
+        where: {
+          OR: [
+            { uploadedById: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
+            { verifiedById: { in: staffIds }, ...(range === "all" ? {} : { updatedAt: dateFilter }) },
+            { reviewedById: { in: staffIds }, ...(range === "all" ? {} : { reviewedAt: dateFilter }) },
+          ],
+        },
+        select: { id: true, uploadedById: true, verifiedById: true, reviewedById: true },
+      })
       : Promise.resolve([]),
     prismaClient.auditLog?.findMany
       ? prismaClient.auditLog.findMany({
-          where: {
-            actorId: { in: staffIds },
-            entity: "Payment",
-            field: { in: ["payment_created", "transaction_recorded"] },
-            ...(range === "all" ? {} : { timestamp: dateFilter }),
-          },
-          select: { id: true, actorId: true, newValue: true },
-        })
+        where: {
+          actorId: { in: staffIds },
+          entity: "Payment",
+          field: { in: ["payment_created", "transaction_recorded"] },
+          ...(range === "all" ? {} : { timestamp: dateFilter }),
+        },
+        select: { id: true, actorId: true, newValue: true },
+      })
       : Promise.resolve([]),
     prismaClient.class?.findMany
       ? prismaClient.class.findMany({
-          where: { teacherId: { in: staffIds }, isActive: true },
-          select: {
-            id: true,
-            teacherId: true,
-            enrollments: { select: { id: true } },
-            attendanceRecords: {
-              where: range === "all" ? {} : { date: dateFilter },
-              select: { id: true, date: true, status: true },
-            },
+        where: { teacherId: { in: staffIds }, isActive: true },
+        select: {
+          id: true,
+          teacherId: true,
+          enrollments: { select: { id: true } },
+          attendanceRecords: {
+            where: range === "all" ? {} : { date: dateFilter },
+            select: { id: true, date: true, status: true },
           },
-        })
+        },
+      })
       : Promise.resolve([]),
     prismaClient.classContent?.findMany
       ? prismaClient.classContent.findMany({
-          where: { createdById: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
-          select: { id: true, createdById: true },
-        })
+        where: { createdById: { in: staffIds }, ...(range === "all" ? {} : { createdAt: dateFilter }) },
+        select: { id: true, createdById: true },
+      })
       : Promise.resolve([]),
     getAdminMonitoringData(currentUser, { branchId: scopedBranchId, now, prismaClient }),
   ]);
@@ -1831,7 +1831,9 @@ async function getMyActionQueue(currentUser, options = {}) {
   const sanitizeEmail = (email) =>
     typeof email === "string" && !email.toLowerCase().endsWith("@no-email.internal") ? email : null;
 
-  const [followUpStudents, uncontactedLeads, scheduledAppointments] = await Promise.all([
+  const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+
+  const [followUpStudents, uncontactedLeads, scheduledAppointments, inactiveAssignedLeads] = await Promise.all([
     prismaClient.student?.findMany
       ? prismaClient.student.findMany({
           where: {
@@ -1845,13 +1847,15 @@ async function getMyActionQueue(currentUser, options = {}) {
             phone: true,
             email: true,
             currentStage: true,
+            updatedAt: true,
             communicationLogs: {
               select: { id: true, createdAt: true, nextFollowUpAt: true, channel: true, content: true },
               orderBy: { createdAt: "desc" },
               take: 5,
             },
           },
-          take: 60,
+          orderBy: { updatedAt: "desc" },
+          take: 250,
         })
       : Promise.resolve([]),
     prismaClient.student?.findMany
@@ -1871,22 +1875,22 @@ async function getMyActionQueue(currentUser, options = {}) {
             createdAt: true,
           },
           orderBy: { createdAt: "asc" },
-          take: 30,
+          take: 100,
         })
       : Promise.resolve([]),
     prismaClient.appointment?.findMany
       ? prismaClient.appointment.findMany({
-          where: {
-            ...apptScope,
-            status: "SCHEDULED",
-            datetime: { lt: endUtc },
-          },
-          select: {
-            id: true,
-            datetime: true,
-            type: true,
-            meetingMode: true,
-            studentId: true,
+        where: {
+          ...apptScope,
+          status: "SCHEDULED",
+          datetime: { lt: endUtc },
+        },
+        select: {
+          id: true,
+          datetime: true,
+          type: true,
+          meetingMode: true,
+          studentId: true,
             student: {
               select: {
                 id: true,
@@ -1899,15 +1903,46 @@ async function getMyActionQueue(currentUser, options = {}) {
             },
           },
           orderBy: { datetime: "asc" },
-          take: 30,
+          take: 100,
+        })
+      : Promise.resolve([]),
+    prismaClient.student?.findMany
+      ? prismaClient.student.findMany({
+          where: {
+            ...studentScope,
+            assignedCounselorId: studentScope.assignedCounselorId ?? { not: null },
+            currentStage: { in: ["LEAD", "PROSPECT"] },
+            updatedAt: { lt: fortyEightHoursAgo },
+            communicationLogs: { some: {} },
+          },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            email: true,
+            currentStage: true,
+            updatedAt: true,
+            communicationLogs: {
+              select: { id: true, createdAt: true },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+            },
+          },
+          orderBy: { updatedAt: "asc" },
+          take: 100,
         })
       : Promise.resolve([]),
   ]);
 
   const items = [];
+  const trackedFollowUpStudentIds = new Set();
+  const trackedUncontactedStudentIds = new Set();
   let overdueFollowUps = 0;
+  let missedAppointments = 0;
   let todaysFollowUps = 0;
   let todaysAppointments = 0;
+  let inactiveLeads = 0;
 
   for (const s of followUpStudents || []) {
     const logs = s.communicationLogs || [];
@@ -1925,6 +1960,7 @@ async function getMyActionQueue(currentUser, options = {}) {
     const isOverdue = dueAt < now;
     if (isOverdue) overdueFollowUps++;
     else todaysFollowUps++;
+    trackedFollowUpStudentIds.add(s.id);
 
     items.push({
       id: `fu-${s.id}`,
@@ -1946,7 +1982,8 @@ async function getMyActionQueue(currentUser, options = {}) {
     if (!appt.student) continue;
     const dueAt = new Date(appt.datetime);
     const isMissed = dueAt < now;
-    todaysAppointments++;
+    if (isMissed) missedAppointments++;
+    else todaysAppointments++;
     items.push({
       id: `appt-${appt.id}`,
       itemType: isMissed ? "MISSED_APPOINTMENT" : "TODAY_APPOINTMENT",
@@ -1965,6 +2002,7 @@ async function getMyActionQueue(currentUser, options = {}) {
   }
 
   for (const lead of uncontactedLeads || []) {
+    trackedUncontactedStudentIds.add(lead.id);
     items.push({
       id: `uncontacted-${lead.id}`,
       itemType: "UNCONTACTED_LEAD",
@@ -1979,12 +2017,41 @@ async function getMyActionQueue(currentUser, options = {}) {
     });
   }
 
+  for (const lead of inactiveAssignedLeads || []) {
+    if (!lead || trackedFollowUpStudentIds.has(lead.id) || trackedUncontactedStudentIds.has(lead.id)) {
+      continue;
+    }
+    if (!lead.updatedAt) continue;
+    const lastUpdated = new Date(lead.updatedAt);
+    if (Number.isNaN(lastUpdated.getTime()) || lastUpdated >= fortyEightHoursAgo) {
+      continue;
+    }
+    const latestLog = (lead.communicationLogs || [])[0] || null;
+    if (latestLog && latestLog.createdAt && new Date(latestLog.createdAt) >= fortyEightHoursAgo) {
+      continue;
+    }
+    inactiveLeads++;
+    items.push({
+      id: `inactive-${lead.id}`,
+      itemType: "INACTIVE_ASSIGNED_LEAD",
+      studentId: lead.id,
+      studentName: `${lead.firstName || ""} ${lead.lastName || ""}`.trim(),
+      phone: lead.phone || null,
+      email: sanitizeEmail(lead.email),
+      currentStage: lead.currentStage,
+      dueAt: lastUpdated.toISOString(),
+      reason: "Assigned lead inactive for >48h — follow up needed",
+      urgency: "medium",
+    });
+  }
+
   const priorityOrder = {
     OVERDUE_FOLLOW_UP: 0,
     MISSED_APPOINTMENT: 1,
     TODAY_APPOINTMENT: 2,
     TODAY_FOLLOW_UP: 3,
-    UNCONTACTED_LEAD: 4,
+    INACTIVE_ASSIGNED_LEAD: 4,
+    UNCONTACTED_LEAD: 5,
   };
 
   items.sort(
@@ -1998,9 +2065,12 @@ async function getMyActionQueue(currentUser, options = {}) {
     counts: {
       total: items.length,
       overdueFollowUps,
+      missedAppointments,
+      overdueTotal: overdueFollowUps + missedAppointments,
       todaysFollowUps,
       todaysAppointments,
-      uncontactedLeads: (uncontactedLeads || []).length,
+      inactiveLeads,
+      uncontactedLeads: trackedUncontactedStudentIds.size,
     },
     items,
   };
@@ -2104,7 +2174,7 @@ async function nudgeStaffMember(currentUser, body = {}, options = {}) {
           subject,
           body: `Hi ${formatPersonName(r)},\n\n${notifBody}\n\nSent by ${nudgedByName} via DreamSky CRM.`,
         })
-      ).catch(() => {});
+      ).catch(() => { });
     }
   }
 
@@ -2120,7 +2190,7 @@ async function nudgeStaffMember(currentUser, body = {}, options = {}) {
           newValue: `${recipients.map((r) => formatPersonName(r)).join(", ")}: ${notifBody}`,
         },
       })
-      .catch(() => {});
+      .catch(() => { });
   }
 
   return {

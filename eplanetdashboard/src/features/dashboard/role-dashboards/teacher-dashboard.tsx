@@ -126,10 +126,10 @@ export function TeacherDashboard({ previewAsAdmin = false }: { previewAsAdmin?: 
   }
 
   const stats = [
-    { label: 'Ongoing Classes', value: dashboardData.ongoingCount, icon: BookOpen, color: '#2563EB', sub: `${dashboardData.upcomingCount} upcoming` },
-    { label: 'Total Students', value: dashboardData.totalStudents, icon: BookOpen, color: '#7C3AED' },
-    { label: 'Avg. Attendance', value: dashboardData.avgAttendancePct, icon: BookOpen, color: '#16A34A' },
-    { label: 'Avg. Progress', value: dashboardData.avgProgress, icon: BookOpen, color: '#D97706' },
+    { label: 'Ongoing Classes', value: dashboardData.ongoingCount, icon: BookOpen, color: '#2563EB', sub: `${dashboardData.upcomingCount} upcoming`, to: '/classes' },
+    { label: 'Total Students', value: dashboardData.totalStudents, icon: BookOpen, color: '#7C3AED', to: '/classes' },
+    { label: 'Avg. Attendance', value: dashboardData.avgAttendancePct, icon: BookOpen, color: '#16A34A', to: '/classes' },
+    { label: 'Avg. Progress', value: dashboardData.avgProgress, icon: BookOpen, color: '#D97706', to: '/classes' },
   ]
 
   return (

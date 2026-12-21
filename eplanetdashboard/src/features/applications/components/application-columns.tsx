@@ -1,11 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import type { Application } from '@/types'
 import { ApplicationStageBadge } from '@/components/shared/status-badges'
-import { formatCurrency } from '@/lib/utils'
+import { getCountryFlag } from '@/lib/country-flags'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
 import { Link } from 'react-router-dom'
 import { Trash2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { universities } from '@/mock'
 import { useDeleteApplication } from '@/hooks/use-applications'
 
 // ── Delete button component (needs hooks so must be a React component) ────────
@@ -60,9 +60,7 @@ export const applicationColumns: ColumnDef<Application>[] = [
     header: 'University',
     cell: ({ row }) => {
       const app = row.original
-      // Find flag from universities if available
-      const uni = universities.find((u) => u.id === app.universityId)
-      const flag = uni?.flag || '🎓'
+      const flag = getCountryFlag(app.countryName)
       return (
         <div className="flex flex-col">
           <span className="font-medium text-foreground">{app.universityName}</span>
@@ -89,23 +87,50 @@ export const applicationColumns: ColumnDef<Application>[] = [
     accessorKey: 'stage',
     header: 'Stage',
     cell: ({ row }) => {
-      return <ApplicationStageBadge stage={row.getValue('stage')} />
+      const app = row.original
+      return (
+        <div className="space-y-1">
+          <ApplicationStageBadge stage={app.stage} />
+          {app.stage === 'rejected' && app.rejectionReason && (
+            <p className="text-[11px] text-red-600 dark:text-red-400 max-w-[200px] line-clamp-2" title={app.rejectionReason}>
+              Reason: {app.rejectionReason}
+            </p>
+          )}
+          {app.stage === 'withdrawn' && app.withdrawnReason && (
+            <p className="text-[11px] text-muted-foreground max-w-[200px] line-clamp-2" title={app.withdrawnReason}>
+              Reason: {app.withdrawnReason}
+            </p>
+          )}
+        </div>
+      )
     },
   },
   {
     accessorKey: 'intake',
     header: 'Intake',
     cell: ({ row }) => {
-      return <span className="text-sm font-medium font-tabular">{row.getValue('intake')}</span>
+      const app = row.original
+      if (app.stage === 'deferred') {
+        const nextIntake = app.deferredToIntake || app.intake
+        return (
+          <div className="text-xs font-medium">
+            <span className="text-amber-700 dark:text-amber-400 font-semibold">Deferred → {nextIntake}</span>
+          </div>
+        )
+      }
+      return <span className="text-sm font-medium font-tabular">{app.intake}</span>
     },
   },
   {
     accessorKey: 'tuitionUsd',
     header: 'Tuition Fee',
     cell: ({ row }) => {
+      const app = row.original
+      const amount = Number(row.getValue('tuitionUsd') ?? 0)
+      const currency = getCountryCurrency(app.countryName)
       return (
-        <span className="text-sm font-medium font-tabular">
-          {formatCurrency(row.getValue('tuitionUsd'))}
+        <span className="text-sm font-medium font-tabular" title={`${currency.code} (${app.countryName})`}>
+          {formatCountryTuition(amount, app.countryName)}
         </span>
       )
     },

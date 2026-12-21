@@ -1,11 +1,14 @@
-import { lazy } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/app-shell'
 import { NotFoundPage } from '@/components/shared/not-found-page'
 import { UnauthorizedPage } from '@/components/auth/unauthorized-page'
 import { ProtectedRoute, RoleGuard } from '@/components/auth/route-guards'
+import { PublicWebsiteGate } from '@/components/auth/public-website-gate'
 import { dashboardPaths, type Permission } from '@/lib/rbac'
 import { useAuthStore } from '@/store/auth-store'
+
+const PublicSiteFrame = lazy(() => import('@/features/website/components/PublicSiteFrame'))
 
 const DashboardPage = lazy(() => import('@/features/dashboard/dashboard-page'))
 const LeadsPage = lazy(() => import('@/features/leads/leads-page'))
@@ -35,6 +38,8 @@ const AuditLogPage = lazy(() => import('@/features/audit/audit-log-page'))
 const StaffMonitoringPage = lazy(() => import('@/features/monitoring/staff-monitoring-page'))
 const ReceptionPage = lazy(() => import('@/features/reception/reception-page'))
 const FeesPage = lazy(() => import('@/features/reception/fees-page'))
+const TestBookingsPage = lazy(() => import('@/features/test-bookings/test-bookings-page'))
+const PettyCashPage = lazy(() => import('@/features/petty-cash/petty-cash-page'))
 const ReferralsPage = lazy(() => import('@/features/referrals/referrals-page'))
 const LoginPage = lazy(() => import('@/features/auth/login-page'))
 
@@ -52,16 +57,135 @@ function roleDashboard(roles: [keyof typeof dashboardPaths, ...Array<keyof typeo
   return <RoleGuard roles={roles}>{<DashboardPage />}</RoleGuard>
 }
 
+function publicPage(element: ReactNode) {
+  return (
+    <PublicWebsiteGate>
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-white text-slate-600 text-sm">
+            Loading...
+          </div>
+        }
+      >
+        {element}
+      </Suspense>
+    </PublicWebsiteGate>
+  )
+}
+
 export const router = createBrowserRouter([
-  { path: '/website/*', element: <Navigate to="/login" replace /> },
+  {
+    path: '/',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="home"
+        title="Dream Sky Education Consultancy — Global Education & Visa Experts"
+      />
+    ),
+  },
+  {
+    path: '/australia',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="australia"
+        title="Study in Australia — Dream Sky Education Consultancy"
+        defaultDestination="Australia"
+      />
+    ),
+  },
+  {
+    path: '/canada',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="canada"
+        title="Study in Canada — Dream Sky Education Consultancy"
+        defaultDestination="Canada"
+      />
+    ),
+  },
+  {
+    path: '/uk',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="uk"
+        title="Study in the United Kingdom — Dream Sky Education Consultancy"
+        defaultDestination="United Kingdom"
+      />
+    ),
+  },
+  {
+    path: '/usa',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="usa"
+        title="Study in the United States — Dream Sky Education Consultancy"
+        defaultDestination="United States"
+      />
+    ),
+  },
+  {
+    path: '/newzealand',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="newzealand"
+        title="Study in New Zealand — Dream Sky Education Consultancy"
+        defaultDestination="New Zealand"
+      />
+    ),
+  },
+  {
+    path: '/europe',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="europe"
+        title="Study in Europe — Dream Sky Education Consultancy"
+        defaultDestination="Europe"
+      />
+    ),
+  },
+  {
+    path: '/team',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="team"
+        title="Our Team — Dream Sky Education Consultancy"
+      />
+    ),
+  },
+  {
+    path: '/mission-vision',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="mission-vision"
+        title="Mission & Vision — Dream Sky Education Consultancy"
+      />
+    ),
+  },
+  {
+    path: '/privacy',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="privacy"
+        title="Privacy Policy — Dream Sky Education Consultancy"
+      />
+    ),
+  },
+  {
+    path: '/terms',
+    element: publicPage(
+      <PublicSiteFrame
+        pageKey="terms"
+        title="Terms of Service — Dream Sky Education Consultancy"
+      />
+    ),
+  },
+  { path: '/website/*', element: <Navigate to="/" replace /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/unauthorized', element: <UnauthorizedPage /> },
   {
-    path: '/',
     element: <ProtectedRoute><AppShell /></ProtectedRoute>,
     errorElement: <NotFoundPage />,
     children: [
-      { index: true, element: <DashboardRedirect /> },
       { path: 'dashboard', element: <DashboardRedirect /> },
       { path: 'dashboard/super-admin', element: roleDashboard(['super_admin', 'branch_admin']) },
       { path: 'dashboard/frontdesk', element: roleDashboard(['front_desk']) },
@@ -71,6 +195,8 @@ export const router = createBrowserRouter([
       { path: 'dashboard/referral', element: roleDashboard(['referral_agent']) },
       { path: 'reception', element: <RoleGuard roles={['super_admin', 'branch_admin', 'front_desk']}><ReceptionPage /></RoleGuard> },
       { path: 'fees', element: <RoleGuard roles={['super_admin', 'front_desk', 'teacher']}><FeesPage /></RoleGuard> },
+      { path: 'test-bookings', element: protectedPage(<TestBookingsPage />, 'test-bookings.view') },
+      { path: 'petty-cash', element: <RoleGuard roles={['super_admin', 'branch_admin', 'front_desk']}><PettyCashPage /></RoleGuard> },
       { path: 'leads', element: protectedPage(<LeadsPage />, 'leads.view') },
       { path: 'leads/ielts-pte', element: protectedPage(<IeltsPteLeadsPage />, 'leads.view') },
       { path: 'leads/ielts', element: <Navigate to="/leads/ielts-pte?tab=ielts" replace /> },
@@ -104,4 +230,5 @@ export const router = createBrowserRouter([
       { path: 'settings', element: protectedPage(<SettingsPage />, 'settings.manage') },
     ],
   },
+  { path: '*', element: <NotFoundPage /> },
 ])

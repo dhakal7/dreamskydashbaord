@@ -18,6 +18,7 @@ import {
 import { useUniversitiesStore } from '@/features/universities/store'
 import { useUniversities, useCourses, useDeleteCourse } from '@/hooks/use-universities'
 import { isMockMode } from '@/lib/api-client'
+import { getCountryFlag } from '@/lib/country-flags'
 
 const levelMeta: Record<StudyLevel, { label: string; variant: 'default' | 'info' | 'secondary' | 'success' | 'warning' }> = {
   bachelor: { label: 'Bachelor', variant: 'default' },
@@ -75,7 +76,7 @@ export default function CoursesPage() {
         name: u.name,
         countryId: u.countryId,
         countryName: u.country?.name ?? 'Country',
-        countryFlag: '🌐',
+        countryFlag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
         city: u.city ?? 'City',
         logo: u.logoUrl ?? undefined,
         website: u.websiteUrl ?? '',

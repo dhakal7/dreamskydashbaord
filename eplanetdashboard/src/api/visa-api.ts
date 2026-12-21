@@ -6,16 +6,29 @@
 
 import { api } from '@/lib/api-client'
 
+export interface ApiVisaChecklistItem {
+  step: string
+  label: string
+  completed: boolean
+  na: boolean
+  completedAt?: string | null
+}
+
 export interface ApiVisaCase {
   id: string
   studentId?: string
   applicationId: string | null
   status: string
   country: string | null
+  embassy?: string | null
+  checklist?: ApiVisaChecklistItem[]
+  progress?: number
+  refusalReason?: string | null
   visaType: string | null
   submittedAt: string | null
   appointmentDate: string | null
   decisionDate: string | null
+  decisionAt?: string | null
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -24,8 +37,8 @@ export interface ApiVisaCase {
     id: string
     status: string
     intake: string | null
-    student?: { id: string; firstName: string; lastName: string; email: string }
-    university?: { id: string; name: string } | null
+    student?: { id: string; firstName: string; lastName: string; email: string; notes?: string | null; academicBackground?: Record<string, unknown> | null }
+    university?: { id: string; name: string; country?: { id: string; name: string } | null } | null
     course?: { id: string; name: string; level: string } | null
   }
 }
@@ -35,6 +48,7 @@ export interface VisaCaseListParams {
   limit?: number
   studentId?: string
   status?: string
+  country?: string
 }
 
 export interface VisaCaseListResponse {
@@ -157,6 +171,9 @@ export const visaApi = {
   },
   getOne(id: string): Promise<ApiVisaCase> {
     return api.get(`/visa-cases/${id}`)
+  },
+  updateChecklist(id: string, checklist: Array<{ step: string; completed: boolean; na: boolean }>): Promise<ApiVisaCase> {
+    return api.patch(`/visa-cases/${id}/checklist`, { checklist })
   },
   create(body: CreateVisaCaseBody): Promise<ApiVisaCase> {
     return api.post('/visa-cases', body)

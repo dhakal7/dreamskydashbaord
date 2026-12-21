@@ -1,9 +1,28 @@
+import { useState } from 'react'
+import { Edit2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { useAuthStore } from '@/store/auth-store'
+import { hasPermission } from '@/lib/rbac'
+import { EditAcademicDialog } from '../section-edit-dialogs'
 import type { Student } from '@/types'
 
 export function AcademicTab({ student }: { student: Student }) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const canManage = hasPermission(currentUser?.role ?? 'student', 'students.manage')
+  const [editOpen, setEditOpen] = useState(false)
+
   return (
     <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h4 className="text-sm font-semibold text-foreground">Academic Background</h4>
+        {canManage && (
+          <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setEditOpen(true)}>
+            <Edit2 className="size-3.5" /> Edit Academics
+          </Button>
+        )}
+      </div>
+
       {student.academics.length === 0 ? (
         <Card className="p-8 text-center">
           <p className="text-sm text-muted-foreground">No academic records available.</p>
@@ -34,6 +53,8 @@ export function AcademicTab({ student }: { student: Student }) {
           </table>
         </div>
       )}
+
+      <EditAcademicDialog open={editOpen} onOpenChange={setEditOpen} student={student} />
     </div>
   )
 }

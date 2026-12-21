@@ -5,8 +5,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { useCounselors } from '@/hooks/use-counselors'
-import { useCountries } from '@/hooks/use-universities'
+import { useCountryOptions } from '@/hooks/use-universities'
+import { getCountryFlag } from '@/lib/country-flags'
 import { studentStatusMeta } from '@/components/shared/status-badges'
+import { INTENDED_INTAKE_OPTIONS } from '../lib/intake-options'
 
 export interface StudentFilters {
   search: string
@@ -14,25 +16,44 @@ export interface StudentFilters {
   studentType: 'all' | 'consultancy' | 'class_only' | 'ielts' | 'pte'
   counselorId: string
   country: string
+  intake: string
   level: string
 }
 
 export const defaultStudentFilters: StudentFilters = {
-  search: '', status: 'all', studentType: 'all', counselorId: 'all', country: 'all', level: 'all',
+  search: '', status: 'all', studentType: 'all', counselorId: 'all', country: 'all', intake: 'all', level: 'all',
 }
 
 const levels = ['foundation', 'diploma', 'bachelor', 'master', 'phd']
 
 export function StudentFiltersBar({
-  filters, onChange,
+  filters,
+  onChange,
+  intakeOptions,
+  countryOptions,
 }: {
   filters: StudentFilters
   onChange: (f: StudentFilters) => void
+  intakeOptions?: string[]
+  countryOptions?: string[]
 }) {
   const { data: counselorData } = useCounselors()
-  const { data: countryData } = useCountries()
+  const { countries: configuredCountries } = useCountryOptions()
   const counselorsList = counselorData || []
-  const countriesList = Array.isArray(countryData) ? countryData : (countryData?.countries ?? [])
+  const mergedCountries = (() => {
+    const map = new Map<string, { name: string; flag: string }>()
+    for (const c of configuredCountries) {
+      map.set(c.name.toLowerCase(), { name: c.name, flag: c.flag })
+    }
+    for (const name of countryOptions ?? []) {
+      const cleaned = name.trim()
+      if (cleaned && !map.has(cleaned.toLowerCase())) {
+        map.set(cleaned.toLowerCase(), { name: cleaned, flag: getCountryFlag(cleaned) })
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
+  })()
+  const mergedIntakes = intakeOptions && intakeOptions.length > 0 ? intakeOptions : [...INTENDED_INTAKE_OPTIONS]
   const isFiltered = JSON.stringify(filters) !== JSON.stringify(defaultStudentFilters)
 
   return (
@@ -82,11 +103,22 @@ export function StudentFiltersBar({
       </Select>
 
       <Select value={filters.country} onValueChange={(v) => onChange({ ...filters, country: v })}>
-        <SelectTrigger className="w-[160px]"><SelectValue placeholder="Country" /></SelectTrigger>
+        <SelectTrigger className="w-[160px]" aria-label="Country"><SelectValue placeholder="Country" /></SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All countries</SelectItem>
-          {countriesList.map((c: any) => (
-            <SelectItem key={c.id} value={c.name}>{c.flagUrl || c.flag || '🌐'} {c.name}</SelectItem>
+          {mergedCountries.map((c) => (
+            <SelectItem key={c.name} value={c.name}>{c.flag} {c.name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select value={filters.intake} onValueChange={(v) => onChange({ ...filters, intake: v })}>
+        <SelectTrigger className="w-[165px]" aria-label="Intended intake"><SelectValue placeholder="Intake" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All intakes</SelectItem>
+          <SelectItem value="missing">Intake Missing</SelectItem>
+          {mergedIntakes.map((opt) => (
+            <SelectItem key={opt} value={opt}>{opt}</SelectItem>
           ))}
         </SelectContent>
       </Select>

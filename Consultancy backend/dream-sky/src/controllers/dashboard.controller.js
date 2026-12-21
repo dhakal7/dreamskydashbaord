@@ -3,6 +3,7 @@ const { sendSuccess } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
 const staffMonitoringService = require("../services/staff-monitoring.service");
 const staffReminderService = require("../services/staff-reminder.service");
+const siteConfigService = require("../services/site-config.service");
 
 function isValidBranchId(value) {
     return typeof value === "string" && value.trim().length > 0;
@@ -252,7 +253,7 @@ const getCounselorSummary = async (req, res) => {
         "OFFER_RECEIVED", "VISA_APPLIED", "VISA_APPROVED", "DEPARTED",
     ];
 
-    const [stageCounts, inactiveCount, followUps, commissions] = await Promise.all([
+    const [stageCounts, inactiveCount, activeLeads, followUps, commissions] = await Promise.all([
         // Count per stage for this counselor
         Promise.all(
             STUDENT_STAGES.map((stage) =>
@@ -267,13 +268,30 @@ const getCounselorSummary = async (req, res) => {
             where: { assignedCounselorId: counselorId, isActive: false },
         }),
 
-        // Upcoming follow-ups for this counselor
+        // Active leads with academicBackground.leadStage so My Pipeline shows Follow Up / Interested accurately
+        prisma.student.findMany({
+            where: {
+                assignedCounselorId: counselorId,
+                currentStage: { in: ["LEAD", "PROSPECT"] },
+                isActive: true,
+            },
+            select: {
+                currentStage: true,
+                academicBackground: true,
+            },
+        }),
+
+        // Upcoming follow-ups for this counselor (exclude trashed students & include assigned students)
         prisma.communicationLog.findMany({
             where: {
-                authorId: counselorId,
+                student: { isActive: true },
+                OR: [
+                    { authorId: counselorId },
+                    { student: { assignedCounselorId: counselorId, isActive: true } },
+                ],
                 nextFollowUpAt: { gt: now },
             },
-            take: 6,
+            take: 10,
             orderBy: { nextFollowUpAt: "asc" },
             include: {
                 student: { select: { id: true, firstName: true, lastName: true } },
@@ -287,16 +305,42 @@ const getCounselorSummary = async (req, res) => {
         }),
     ]);
 
+    const LEAD_STAGE_NORMALIZE = {
+        NEW: "new",
+        FOLLOW_UP: "follow_up",
+        FRONT_DESK_FOLLOW_UP: "follow_up",
+        COUNSELOR_FOLLOW_UP: "follow_up",
+        ASSIGNED: "assigned",
+        COUNSELING: "counseling",
+        INTERESTED: "interested",
+        NOT_CONTRACTED: "not_contracted",
+        LOST: "not_contracted",
+    };
+
+    const leadStageCountsMap = new Map();
+    for (const lead of activeLeads || []) {
+        const acad = lead && typeof lead.academicBackground === "object" && lead.academicBackground !== null
+            ? lead.academicBackground
+            : {};
+        const rawLeadStage = typeof acad.leadStage === "string" ? acad.leadStage.trim().toUpperCase() : "";
+        const normalized =
+            LEAD_STAGE_NORMALIZE[rawLeadStage] ||
+            (lead.currentStage === "PROSPECT" ? "assigned" : "new");
+        leadStageCountsMap.set(normalized, (leadStageCountsMap.get(normalized) ?? 0) + 1);
+    }
+
     const stageMap = Object.fromEntries(stageCounts.map(({ stage, count }) => [stage, count]));
     const activeTotal = STUDENT_STAGES.reduce((sum, s) => sum + (stageMap[s] ?? 0), 0);
 
     sendSuccess(res, {
         data: {
             stageBreakdown: stageCounts.filter((s) => s.count > 0),
+            leadStageBreakdown: Array.from(leadStageCountsMap.entries()).map(([stage, count]) => ({ stage, count })),
             totalStudents: activeTotal + inactiveCount,
             activeStudents: activeTotal,
             upcomingFollowUps: followUps.map((f) => ({
                 id: f.id,
+                studentId: f.studentId || f.student?.id || null,
                 studentName: f.student
                     ? `${f.student.firstName} ${f.student.lastName}`.trim()
                     : "Student",
@@ -473,6 +517,29 @@ const sendStaffRemindersNow = async (req, res, next) => {
     }
 };
 
+const getSiteConfig = async (req, res, next) => {
+    try {
+        const data = await siteConfigService.getAdminSiteConfig(req.user);
+        sendSuccess(res, { data });
+    } catch (err) {
+        if (typeof next === "function") return next(err);
+        throw err;
+    }
+};
+
+const updateSiteConfig = async (req, res, next) => {
+    try {
+        const data = await siteConfigService.updatePublicSiteConfig(req.user, req.body || {});
+        sendSuccess(res, {
+            message: `Public landing page ${data.landingPageEnabled ? "enabled" : "hidden (CRM login only)"}.`,
+            data,
+        });
+    } catch (err) {
+        if (typeof next === "function") return next(err);
+        throw err;
+    }
+};
+
 module.exports = {
     getSummary,
     getCounselorSummary,
@@ -485,4 +552,6 @@ module.exports = {
     getStaffReminders,
     updateStaffReminderConfig,
     sendStaffRemindersNow,
+    getSiteConfig,
+    updateSiteConfig,
 };

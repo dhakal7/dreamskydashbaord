@@ -8,6 +8,7 @@ const express = require("express");
 
 const authUsers = new Map();
 const modelCache = new Map();
+const modelMethodOverrides = new Map();
 
 function makeDefaultModelProxy(model) {
   if (modelCache.has(model)) return modelCache.get(model);
@@ -16,6 +17,8 @@ function makeDefaultModelProxy(model) {
     {
       get: (_t, method) => {
         if (typeof method === "symbol" || method === "then") return undefined;
+        const key = `${model}.${String(method)}`;
+        if (modelMethodOverrides.has(key)) return modelMethodOverrides.get(key);
         return async (args = {}) => {
           if (model === "user" && (method === "findUnique" || method === "findFirst")) {
             const u = authUsers.get(args?.where?.id);
@@ -41,7 +44,7 @@ const mockGlobalPrisma = new Proxy(
       if (prop === "$transaction") {
         return async (arg) => (Array.isArray(arg) ? Promise.all(arg) : arg(mockGlobalPrisma));
       }
-      if (prop === "$disconnect" || prop === "$connect") return async () => {};
+      if (prop === "$disconnect" || prop === "$connect") return async () => { };
       return makeDefaultModelProxy(prop);
     },
   }
@@ -366,5 +369,129 @@ test("HTTP RBAC: /check-duplicate, /action-queue, and /staff-monitoring/nudge", 
       body: JSON.stringify({ studentName: "Test" }),
     });
     assert.equal(res.status, 403, `${denied.role} must be blocked on /dashboard/staff-monitoring/nudge`);
+  }
+});
+
+test("getMyActionQueue separates missedAppointments from todaysAppointments and includes INACTIVE_ASSIGNED_LEAD", async () => {
+  const now = new Date("2026-12-07T07:00:00.000Z");
+  const customPrisma = {
+    student: {
+      findMany: async ({ where }) => {
+        if (where.communicationLogs?.none) return [];
+        if (where.updatedAt?.lt) {
+          return [
+            {
+              id: "stu-inactive",
+              firstName: "Bina",
+              lastName: "Gurung",
+              phone: "9841000099",
+              email: "bina@example.com",
+              currentStage: "PROSPECT",
+              updatedAt: new Date("2026-12-04T00:00:00.000Z"),
+              communicationLogs: [{ id: "cl-old", createdAt: new Date("2026-12-04T00:00:00.000Z") }],
+            },
+          ];
+        }
+        return [
+          {
+            id: "stu-overdue",
+            firstName: "Sita",
+            lastName: "Rai",
+            phone: "9822222222",
+            email: "sita@example.com",
+            currentStage: "PROSPECT",
+            updatedAt: new Date("2026-12-05T08:00:00.000Z"),
+            communicationLogs: [
+              {
+                id: "cl-1",
+                channel: "PHONE",
+                createdAt: new Date("2026-12-05T08:00:00.000Z"),
+                nextFollowUpAt: new Date("2026-12-06T08:00:00.000Z"),
+              },
+            ],
+          },
+        ];
+      },
+    },
+    appointment: {
+      findMany: async () => [
+        {
+          id: "appt-missed",
+          datetime: new Date("2026-12-07T05:00:00.000Z"),
+          type: "INITIAL_CONSULTATION",
+          meetingMode: "OFFICE",
+          studentId: "stu-m",
+          student: { id: "stu-m", firstName: "Missed", lastName: "One", phone: "9801", email: null, currentStage: "LEAD" },
+        },
+        {
+          id: "appt-today",
+          datetime: new Date("2026-12-07T09:00:00.000Z"),
+          type: "DOCUMENT_REVIEW",
+          meetingMode: "ONLINE",
+          studentId: "stu-t",
+          student: { id: "stu-t", firstName: "Upcoming", lastName: "One", phone: "9802", email: null, currentStage: "ENROLLED" },
+        },
+      ],
+    },
+  };
+
+  const queue = await getMyActionQueue(IDENTITIES.COUNSELOR, { now, prismaClient: customPrisma });
+  assert.equal(queue.counts.total, 4);
+  assert.equal(queue.counts.overdueFollowUps, 1);
+  assert.equal(queue.counts.missedAppointments, 1);
+  assert.equal(queue.counts.overdueTotal, 2);
+  assert.equal(queue.counts.todaysAppointments, 1, "Missed appointment must not be double-counted in todaysAppointments");
+  assert.equal(queue.counts.inactiveLeads, 1);
+  assert.ok(queue.items.some((i) => i.itemType === "INACTIVE_ASSIGNED_LEAD" && i.studentId === "stu-inactive"));
+});
+
+test("getCounselorSummary returns studentId on upcomingFollowUps, filters active students, and computes leadStageBreakdown", async () => {
+  const { getCounselorSummary } = require("../controllers/dashboard.controller");
+  let capturedFollowUpWhere = null;
+
+  modelMethodOverrides.set("student.count", async ({ where }) =>
+    where.isActive === false ? 0 : where.currentStage === "LEAD" ? 2 : where.currentStage === "PROSPECT" ? 1 : 0
+  );
+  modelMethodOverrides.set("student.findMany", async () => [
+    { currentStage: "LEAD", academicBackground: { leadStage: "FOLLOW_UP" } },
+    { currentStage: "LEAD", academicBackground: { leadStage: "INTERESTED" } },
+    { currentStage: "PROSPECT", academicBackground: { leadStage: "ASSIGNED" } },
+  ]);
+  modelMethodOverrides.set("communicationLog.findMany", async ({ where }) => {
+    capturedFollowUpWhere = where;
+    return [
+      {
+        id: "fu-1",
+        studentId: "stu-active-1",
+        content: "Call about SOP",
+        nextFollowUpAt: new Date("2026-12-10T10:00:00.000Z"),
+        student: { id: "stu-active-1", firstName: "Asha", lastName: "Thapa" },
+      },
+    ];
+  });
+  modelMethodOverrides.set("commission.findMany", async () => []);
+
+  try {
+    let payload = null;
+    const req = { user: { id: "co-1", userId: "co-1", role: "COUNSELOR", branchId: "br-1" }, query: {} };
+    const res = { status: () => res, json: (body) => { payload = body; return res; } };
+    await getCounselorSummary(req, res);
+
+    assert.equal(capturedFollowUpWhere?.student?.isActive, true, "upcomingFollowUps must exclude trashed students");
+    assert.ok(Array.isArray(capturedFollowUpWhere?.OR), "upcomingFollowUps must include assigned students' logs");
+    assert.equal(payload.data.upcomingFollowUps[0].studentId, "stu-active-1");
+    assert.deepEqual(
+      payload.data.leadStageBreakdown.sort((a, b) => a.stage.localeCompare(b.stage)),
+      [
+        { stage: "assigned", count: 1 },
+        { stage: "follow_up", count: 1 },
+        { stage: "interested", count: 1 },
+      ]
+    );
+  } finally {
+    modelMethodOverrides.delete("student.count");
+    modelMethodOverrides.delete("student.findMany");
+    modelMethodOverrides.delete("communicationLog.findMany");
+    modelMethodOverrides.delete("commission.findMany");
   }
 });

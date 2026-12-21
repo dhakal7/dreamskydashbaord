@@ -26,6 +26,10 @@ export type Permission =
   | 'classes.manage'
   | 'fees.view'
   | 'fees.manage'
+  | 'test-bookings.view'
+  | 'test-bookings.manage'
+  | 'petty-cash.view'
+  | 'petty-cash.manage'
   | 'reports.view'
   | 'settings.manage'
   | 'commissions.view'
@@ -41,7 +45,7 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
     'followups.view', 'appointments.view', 'appointments.manage', 'applications.view', 'applications.manage',
     'visa.view', 'visa.manage', 'documents.view', 'documents.manage', 'universities.view',
     'countries.view', 'countries.manage', 'universities.view', 'universities.manage', 'courses.view', 'courses.manage',
-    'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'reports.view', 'settings.manage',
+    'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'test-bookings.view', 'test-bookings.manage', 'petty-cash.view', 'petty-cash.manage', 'reports.view', 'settings.manage',
     'commissions.view', 'commission-rules.manage', 'events.view', 'events.manage',
     'users.view', 'users.manage',
   ],
@@ -50,16 +54,17 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
     'followups.view', 'appointments.view', 'appointments.manage', 'applications.view', 'applications.manage',
     'visa.view', 'visa.manage', 'documents.view', 'documents.manage',
     'countries.view', 'universities.view', 'courses.view',
-    'classes.view', 'classes.manage', 'reports.view', 'settings.manage',
+    'classes.view', 'classes.manage', 'test-bookings.view', 'test-bookings.manage', 'petty-cash.view', 'petty-cash.manage', 'reports.view', 'settings.manage',
     'commissions.view', 'events.view', 'events.manage',
     'users.view', 'users.manage',
   ],
   front_desk: [
     'dashboard.view', 'leads.view', 'leads.manage', 'leads.change-stage', 'students.view', 'students.manage',
     'followups.view', 'appointments.view', 'appointments.manage',
-    'visa.view', 'documents.view', 'documents.manage', 'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'events.view', 'events.manage', 'settings.manage',
+    'visa.view', 'documents.view', 'documents.manage', 'classes.view', 'classes.manage', 'fees.view', 'fees.manage', 'test-bookings.view', 'test-bookings.manage', 'petty-cash.view', 'petty-cash.manage', 'events.view', 'events.manage', 'settings.manage',
   ],
   counselor: [
+    // Phase 2 rollout: add 'test-bookings.view', 'test-bookings.manage' here to enable IELTS/PTE Test Booking for Counselors.
     'dashboard.view', 'leads.view', 'leads.manage', 'leads.change-stage', 'students.view', 'students.manage',
     'followups.view', 'appointments.view', 'applications.view', 'applications.manage',
     'visa.view', 'visa.manage', 'documents.view', 'documents.manage',

@@ -50,6 +50,8 @@ export type ApplicationStage =
   | 'conditional_offer'
   | 'unconditional_offer'
   | 'accepted'
+  | 'deferred'
+  | 'withdrawn'
   | 'rejected'
 
 export type VisaStep =
@@ -214,6 +216,7 @@ export interface Student {
   }>
   preferredCountries: string[]
   preferredLevel: StudyLevel
+  intendedIntake?: string | null
   budgetUsd: number
   englishTest: EnglishTest
   academics: AcademicRecord[]
@@ -273,6 +276,7 @@ export interface Lead {
   interestedCountry: string
   interestedCountries?: string[]
   interestedLevel: StudyLevel
+  intendedIntake?: string | null
   budgetUsd?: number
   address?: string
   priority: Priority
@@ -302,7 +306,7 @@ export interface FollowUp {
   status: FollowUpStatus
   date: string
   time: string
-  channel: 'call' | 'email' | 'whatsapp' | 'in_person' | 'sms'
+  channel: 'call' | 'email' | 'whatsapp' | 'in_person' | 'meeting' | 'sms'
   notes?: string
 }
 
@@ -339,17 +343,30 @@ export interface Application {
   stage: ApplicationStage
   submittedDate: string
   intake: string
+  deferredToIntake?: string | null
+  rejectionReason?: string | null
+  withdrawnReason?: string | null
   tuitionUsd: number
   lastUpdate: string
 }
 
 // ── Visa ─────────────────────────────────────────────────────────────────
 
+export interface VisaChecklistEntry {
+  step: string
+  label: string
+  completed: boolean
+  na: boolean
+  completedAt?: string | null
+}
+
 export interface VisaChecklistItem {
   step: VisaStep
   status: VisaStatus
   completedDate?: string
   notes?: string
+  na?: boolean
+  completed?: boolean
 }
 
 export interface VisaCase {
@@ -359,11 +376,14 @@ export interface VisaCase {
   countryName: string
   universityName: string
   checklist: VisaChecklistItem[]
+  checklistEntries?: VisaChecklistEntry[]
   overallStatus: VisaStatus
+  rawStatus?: string
   progress: number
   submissionDate?: string
   decisionDate?: string
   visaOfficer?: string
+  refusalReason?: string | null
 }
 
 // ── Documents ────────────────────────────────────────────────────────────
@@ -459,6 +479,7 @@ export interface AppNotification {
   type: 'follow_up' | 'application' | 'visa' | 'document' | 'system' | 'fee_due'
   category?: string
   linkTo?: string
+  metadata?: Record<string, any>
   targetScope?: 'all_students' | 'staff_only' | 'individual'
   recipientIds?: string[]
   recipientCount?: number

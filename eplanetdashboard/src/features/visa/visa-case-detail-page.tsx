@@ -2,26 +2,31 @@ import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, ShieldAlert, ChevronRight, CheckCircle2, Clock, Circle,
-  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2,
+  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2, Lock, Award, AlertTriangle, RotateCcw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PersonAvatar } from '@/components/ui/avatar'
+import { cn } from '@/lib/utils'
 import { useVisaStore } from './store'
 import { useStudentsStore } from '@/features/students/store'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { Stepper, type Step, type TerminalStep } from '@/components/shared/stepper'
 import { VisaStatusBadge, visaStatusMeta } from '@/components/shared/status-badges'
-import type { VisaCase, VisaStep, VisaStatus } from '@/types'
+import type { VisaCase, VisaChecklistEntry, VisaStep, VisaStatus } from '@/types'
 import { isMockMode } from '@/lib/api-client'
-import { useVisaCase, useChangeVisaStatus, useDeleteVisaCase } from '@/hooks/use-visa'
+import { useVisaCase, useChangeVisaStatus, useDeleteVisaCase, useUpdateVisaChecklist } from '@/hooks/use-visa'
 import { useStudent } from '@/hooks/use-students'
 import { adaptApiStudentToStudent } from '@/lib/student-adapter'
 import { VisaRefusalDialog } from './components/visa-refusal-dialog'
+import { evaluateVisaChecklist, resolveVisaCountryLabel } from './lib/visa-checklist'
+import { getCountryFlag } from '@/lib/country-flags'
 
 const BACKEND_VISA_STATUS_MAP: Record<string, VisaStatus> = {
   NOT_APPLIED: 'not_started',
@@ -69,6 +74,7 @@ export default function VisaCaseDetailPage() {
 
   const { data: apiVisaCase, isLoading: isLoadingVisaCase } = useVisaCase(id ?? '')
   const changeVisaStatusMutation = useChangeVisaStatus()
+  const updateChecklistMutation = useUpdateVisaChecklist()
   const deleteVisaCaseMutation = useDeleteVisaCase()
 
   const visaCase: VisaCase | undefined = useMemo(() => {
@@ -80,8 +86,16 @@ export default function VisaCaseDetailPage() {
         : 'Student'
       const studentId = studentObj?.id || apiVisaCase.studentId || ''
       const universityName = apiVisaCase.application?.university?.name || 'University'
-      const countryName = apiVisaCase.country || (apiVisaCase.application?.university as any)?.country?.name || 'General'
+      const countryName = resolveVisaCountryLabel({
+        country: apiVisaCase.country,
+        universityCountry: apiVisaCase.application?.university?.country?.name,
+        embassy: apiVisaCase.embassy,
+        studentPreferredCountries: (apiVisaCase.application?.student?.academicBackground as any)?.preferredCountries,
+        studentNotes: apiVisaCase.application?.student?.notes,
+      })
       const status = resolveVisaStatus(apiVisaCase.status)
+      const evalResult = evaluateVisaChecklist(apiVisaCase.checklist, status)
+      const progress = typeof apiVisaCase.progress === 'number' ? apiVisaCase.progress : evalResult.progressPct
 
       return {
         id: apiVisaCase.id,
@@ -89,11 +103,20 @@ export default function VisaCaseDetailPage() {
         studentName,
         countryName,
         universityName,
-        checklist: [],
+        checklist: evalResult.items.map((item) => ({
+          step: item.step as VisaStep,
+          status: item.completed || item.na ? 'approved' : status === 'in_progress' ? 'in_progress' : 'not_started',
+          completedDate: item.completedAt ?? undefined,
+          na: item.na,
+          completed: item.completed,
+        })),
+        checklistEntries: evalResult.items,
         overallStatus: status,
-        progress: status === 'approved' ? 100 : status === 'rejected' ? 0 : status === 'submitted' ? 75 : 40,
-        submissionDate: apiVisaCase.submittedAt ?? apiVisaCase.createdAt,
-        appointmentDate: apiVisaCase.appointmentDate ?? undefined,
+        rawStatus: apiVisaCase.status,
+        progress,
+        submissionDate: apiVisaCase.submittedAt ?? undefined,
+        decisionDate: apiVisaCase.decisionAt ?? apiVisaCase.decisionDate ?? undefined,
+        refusalReason: apiVisaCase.refusalReason ?? null,
       }
     }
     return (
@@ -229,8 +252,28 @@ export default function VisaCaseDetailPage() {
     .filter((item) => item.status === 'approved' && item.completedDate)
     .sort((a, b) => new Date(b.completedDate!).getTime() - new Date(a.completedDate!).getTime())
 
-  const handleStepUpdate = (step: VisaStep, newStatus: VisaStatus) => {
-    updateChecklistItem(visaCase.id, step, newStatus)
+  const checklistEval = evaluateVisaChecklist(
+    visaCase.checklistEntries,
+    visaCase.overallStatus
+  )
+  const isChecklistInteractive = canManage && visaCase.overallStatus === 'in_progress'
+
+  const handleToggleChecklistItem = (entry: VisaChecklistEntry, patch: { completed?: boolean; na?: boolean }) => {
+    if (!isChecklistInteractive) return
+    if (isMockMode()) {
+      const nextStatus: VisaStatus = patch.completed || patch.na ? 'approved' : 'in_progress'
+      updateChecklistItem(visaCase.id, entry.step as VisaStep, nextStatus)
+      return
+    }
+    const nextList = checklistEval.items.map((item) => {
+      if (item.step !== entry.step) {
+        return { step: item.step, completed: item.completed, na: item.na }
+      }
+      const nextNa = patch.na !== undefined ? patch.na : item.na
+      const nextCompleted = nextNa ? false : patch.completed !== undefined ? patch.completed : item.completed
+      return { step: item.step, completed: nextCompleted, na: nextNa }
+    })
+    updateChecklistMutation.mutate({ id: visaCase.id, checklist: nextList })
   }
 
   return (
@@ -257,7 +300,7 @@ export default function VisaCaseDetailPage() {
                 <h1 className="text-2xl font-bold text-foreground">{visaCase.studentName}</h1>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                {visaCase.countryName} — <span className="font-semibold text-foreground">{visaCase.universityName}</span>
+                {getCountryFlag(visaCase.countryName)} {visaCase.countryName} — <span className="font-semibold text-foreground">{visaCase.universityName}</span>
               </p>
             </div>
           </div>
@@ -312,19 +355,120 @@ export default function VisaCaseDetailPage() {
         </div>
       </div>
 
+      {/* Workflow Status Banner & Action Controls */}
+      {visaCase.overallStatus === 'approved' && (
+        <Card className="p-4 border-l-4 border-l-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300">
+            <Award className="size-5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">Visa Approved!</p>
+              <p className="text-xs opacity-90">This student has been moved to the Visa Granted &amp; Success registry.</p>
+            </div>
+          </div>
+          <Button size="sm" asChild className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0">
+            <Link to="/visa-granted">Open Visa Granted &amp; Success</Link>
+          </Button>
+        </Card>
+      )}
+
+      {visaCase.overallStatus === 'rejected' && (
+        <Card className="p-4 border-l-4 border-l-red-500 bg-red-50/60 dark:bg-red-950/25 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-red-800 dark:text-red-300">
+            <AlertTriangle className="size-5 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold">Visa Rejected</p>
+              <p className="text-xs mt-0.5">
+                <strong>Rejection Reason:</strong> {visaCase.refusalReason || 'No reason recorded'}
+              </p>
+            </div>
+          </div>
+          {canManage && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-red-300 text-red-700 hover:bg-red-100 shrink-0 gap-1.5"
+              disabled={changeVisaStatusMutation.isPending}
+              onClick={() => {
+                if (isMockMode()) {
+                  handleStatusChange('in_progress')
+                } else {
+                  changeVisaStatusMutation.mutate({ id: visaCase.id, status: 'RESUBMITTING' })
+                }
+              }}
+            >
+              <RotateCcw className="size-3.5" /> Resubmit Application
+            </Button>
+          )}
+        </Card>
+      )}
+
       {/* Progress Summary */}
       <Card className="p-5 border-border/70 shadow-sm">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Overall Progress</h3>
-          <span className="text-lg font-bold font-tabular text-foreground">{visaCase.progress}%</span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-3">
+          <div>
+            <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Overall Progress</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {visaCase.overallStatus === 'not_started'
+                ? 'Visa processing has not started yet. Start processing to unlock the manual checklist.'
+                : `${checklistEval.resolvedCount} of ${checklistEval.totalCount} checklist items completed or marked N/A`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {visaCase.overallStatus !== 'not_started' && (
+              <span className="text-lg font-bold font-tabular text-foreground mr-2">{visaCase.progress}%</span>
+            )}
+            {canManage && visaCase.overallStatus === 'not_started' && (
+              <Button
+                size="sm"
+                disabled={changeVisaStatusMutation.isPending}
+                onClick={() => handleStatusChange('in_progress')}
+              >
+                Start Visa Processing
+              </Button>
+            )}
+            {canManage && visaCase.overallStatus === 'in_progress' && (
+              <Button
+                size="sm"
+                disabled={changeVisaStatusMutation.isPending || (!isMockMode() && !checklistEval.isComplete)}
+                onClick={() => handleStatusChange('submitted')}
+                title={!checklistEval.isComplete ? `${checklistEval.remainingCount} checklist item(s) remaining` : 'Submit visa application'}
+              >
+                {checklistEval.isComplete
+                  ? 'Mark as Submitted'
+                  : `Mark as Submitted (${checklistEval.remainingCount} left)`}
+              </Button>
+            )}
+            {canManage && visaCase.overallStatus === 'submitted' && (
+              <>
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  disabled={changeVisaStatusMutation.isPending}
+                  onClick={() => handleStatusChange('approved')}
+                >
+                  Approve Visa
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={changeVisaStatusMutation.isPending}
+                  onClick={() => setRefusalDialogOpen(true)}
+                >
+                  Reject Visa
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-        <Progress value={visaCase.progress} className="h-3" />
+        {visaCase.overallStatus !== 'not_started' && (
+          <Progress value={visaCase.progress} className="h-3" />
+        )}
         <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
           {visaCase.submissionDate && (
-            <span>Submitted: <span className="font-semibold text-foreground">{visaCase.submissionDate}</span></span>
+            <span>Submitted: <span className="font-semibold text-foreground">{new Date(visaCase.submissionDate).toLocaleDateString()}</span></span>
           )}
           {visaCase.decisionDate && (
-            <span>Decision: <span className="font-semibold text-foreground">{visaCase.decisionDate}</span></span>
+            <span>Decision: <span className="font-semibold text-foreground">{new Date(visaCase.decisionDate).toLocaleDateString()}</span></span>
           )}
           {visaCase.visaOfficer && (
             <span>Officer: <span className="font-semibold text-foreground">{visaCase.visaOfficer}</span></span>
@@ -352,64 +496,96 @@ export default function VisaCaseDetailPage() {
           <Card className="p-5 border-border/70 shadow-sm">
             <div className="flex items-start justify-between border-b border-border/60 pb-4 mb-4">
               <div>
-                <h3 className="font-bold text-lg text-foreground">Checklist Steps</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Detailed status for each visa requirement</p>
+                <h3 className="font-bold text-lg text-foreground">Manual Checklist Steps</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Check off every required step manually (or toggle N/A for country-specific steps). 100% completion is required before marking as Submitted.
+                </p>
               </div>
+              {!isChecklistInteractive && (
+                <Badge variant="slate" className="gap-1 shrink-0">
+                  <Lock className="size-3" />
+                  {visaCase.overallStatus === 'not_started' ? 'Locked — Start Processing' : 'Locked'}
+                </Badge>
+              )}
             </div>
 
+            {!isChecklistInteractive && visaCase.overallStatus === 'not_started' && (
+              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                Checklist items are locked until status is moved to <strong>In Progress</strong>. Click <strong>Start Visa Processing</strong> above to begin.
+              </div>
+            )}
+
             <div className="space-y-3">
-              {visaCase.checklist.map((item) => (
-                <div
-                  key={item.step}
-                  className="flex items-start justify-between gap-4 rounded-lg border border-border/60 p-4"
-                >
-                  <div className="flex items-start gap-3">
-                    {item.status === 'approved' ? (
-                      <CheckCircle2 className="size-5 text-emerald-500 mt-0.5 shrink-0" />
-                    ) : item.status === 'in_progress' ? (
-                      <Clock className="size-5 text-blue-500 mt-0.5 shrink-0" />
-                    ) : item.status === 'submitted' ? (
-                      <Clock className="size-5 text-amber-500 mt-0.5 shrink-0" />
-                    ) : item.status === 'rejected' ? (
-                      <Circle className="size-5 text-red-500 mt-0.5 shrink-0" />
-                    ) : (
-                      <Circle className="size-5 text-muted-foreground mt-0.5 shrink-0" />
+              {checklistEval.items.map((item) => {
+                const isDone = item.completed
+                const isNa = item.na
+                return (
+                  <div
+                    key={item.step}
+                    className={cn(
+                      'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border p-4 transition-colors',
+                      isDone
+                        ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/40 dark:bg-emerald-950/15'
+                        : isNa
+                          ? 'border-border bg-muted/40'
+                          : 'border-border/60'
                     )}
-                    <div>
-                      <p className="text-sm font-semibold">{visaStepLabels[item.step]}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {item.status === 'approved' && item.completedDate
-                          ? `Completed on ${item.completedDate}`
-                          : item.status === 'in_progress'
-                            ? 'In progress'
-                            : item.status === 'submitted'
-                              ? 'Submitted, awaiting decision'
-                              : item.status === 'rejected'
-                                ? 'Rejected'
-                                : 'Not yet started'}
-                      </p>
+                  >
+                    <div className="flex items-start gap-3">
+                      <Checkbox
+                        checked={isDone}
+                        disabled={!isChecklistInteractive || isNa || updateChecklistMutation.isPending}
+                        onCheckedChange={(checked) =>
+                          handleToggleChecklistItem(item, { completed: Boolean(checked), na: false })
+                        }
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <p className={cn('text-sm font-semibold', isNa && 'line-through text-muted-foreground')}>
+                          {item.label || visaStepLabels[item.step as VisaStep] || item.step}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {isDone
+                            ? `Completed${item.completedAt ? ` on ${new Date(item.completedAt).toLocaleDateString()}` : ''}`
+                            : isNa
+                              ? 'Marked Not Applicable (N/A) for this country'
+                              : visaStepDescriptions[item.step as VisaStep] || 'Pending manual verification'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isDone ? (
+                        <Badge variant="success" className="text-[10px] gap-1">
+                          <CheckCircle2 className="size-3" /> Completed
+                        </Badge>
+                      ) : isNa ? (
+                        <Badge variant="slate" className="text-[10px]">N/A</Badge>
+                      ) : visaCase.overallStatus === 'in_progress' ? (
+                        <Badge variant="info" className="text-[10px] gap-1">
+                          <Clock className="size-3" /> Pending
+                        </Badge>
+                      ) : (
+                        <Badge variant="slate" className="text-[10px] gap-1">
+                          <Circle className="size-3" /> Locked
+                        </Badge>
+                      )}
+                      {canManage && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isNa ? 'secondary' : 'outline'}
+                          className="h-7 px-2 text-[11px]"
+                          disabled={!isChecklistInteractive || updateChecklistMutation.isPending}
+                          onClick={() => handleToggleChecklistItem(item, { na: !isNa, completed: false })}
+                        >
+                          {isNa ? 'Undo N/A' : 'Mark N/A'}
+                        </Button>
+                      )}
                     </div>
                   </div>
-
-                  {canManage && (
-                    <Select
-                      value={item.status}
-                      onValueChange={(val) => handleStepUpdate(item.step, val as VisaStatus)}
-                    >
-                      <SelectTrigger className="w-[140px] h-8 border-border/70 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(visaStatusMeta).map(([k, meta]) => (
-                          <SelectItem key={k} value={k}>
-                            {meta.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-              ))}
+                )
+              })}
             </div>
           </Card>
         </div>
@@ -486,7 +662,7 @@ export default function VisaCaseDetailPage() {
               </div>
               <div className="flex items-center gap-2">
                 <MapPin className="size-4 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">{visaCase.countryName}</span>
+                <span className="text-muted-foreground">{getCountryFlag(visaCase.countryName)} {visaCase.countryName}</span>
               </div>
             </div>
           </Card>

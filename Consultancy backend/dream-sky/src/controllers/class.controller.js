@@ -1,4 +1,5 @@
 const classService = require("../services/class.service");
+const classReminderService = require("../services/class-reminder.service");
 const { sendSuccess, sendCreated } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
 
@@ -132,6 +133,40 @@ const unenrollStudent = async (req, res, next) => {
 
 // ─── Attendance ───────────────────────────────────────────────────────────────
 
+const getClassAttendance = async (req, res, next) => {
+  try {
+    const result = await classService.getClassAttendance(req.params.classId, req.query, req.user);
+    if (result.error === "NOT_FOUND") throw new AppError(result.message, 404);
+    if (result.error === "FORBIDDEN") throw new AppError(result.message, 403);
+
+    sendSuccess(res, { data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getFrontDeskAlerts = async (req, res, next) => {
+  try {
+    const data = await classReminderService.getFrontDeskClassAlerts(req.user, req.query);
+    sendSuccess(res, { data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const extendEnrollment = async (req, res, next) => {
+  try {
+    const updated = await classReminderService.extendEnrollment(
+      req.params.enrollmentId,
+      req.body,
+      req.user
+    );
+    sendSuccess(res, { message: "Enrollment extended successfully.", data: updated });
+  } catch (err) {
+    next(err);
+  }
+};
+
 const markAttendance = async (req, res, next) => {
   try {
     const { date, records } = req.body;
@@ -150,7 +185,13 @@ const markAttendance = async (req, res, next) => {
     if (result.error === "FORBIDDEN") throw new AppError(result.message, 403);
     if (result.error === "INVALID_ENROLLMENT") throw new AppError(result.message, 400);
 
-    sendSuccess(res, { message: "Attendance marked.", data: result.results });
+    sendSuccess(res, {
+      message: "Attendance marked.",
+      data: result.results,
+      ...(Array.isArray(result.alertsTriggered) && result.alertsTriggered.length > 0
+        ? { alertsTriggered: result.alertsTriggered }
+        : {}),
+    });
   } catch (err) {
     next(err);
   }
@@ -266,6 +307,9 @@ module.exports = {
   deleteClass,
   enrollStudent,
   unenrollStudent,
+  extendEnrollment,
+  getFrontDeskAlerts,
+  getClassAttendance,
   markAttendance,
   createClassContent,
   listClassContent,

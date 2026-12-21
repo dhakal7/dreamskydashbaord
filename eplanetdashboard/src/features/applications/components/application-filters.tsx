@@ -5,7 +5,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { useCounselors } from '@/hooks/use-counselors'
-import { useCountries, useUniversities } from '@/hooks/use-universities'
+import { useCountryOptions, useUniversities } from '@/hooks/use-universities'
 import { applicationStageMeta } from '@/components/shared/status-badges'
 
 export interface ApplicationFilters {
@@ -31,11 +31,10 @@ interface ApplicationFiltersBarProps {
 
 export function ApplicationFiltersBar({ filters, onChange }: ApplicationFiltersBarProps) {
   const { data: counselorData } = useCounselors()
-  const { data: countryData } = useCountries()
+  const { countries: countriesList } = useCountryOptions()
   const { data: uniData } = useUniversities()
 
   const counselorsList = counselorData || []
-  const countriesList = Array.isArray(countryData) ? countryData : (countryData?.countries ?? [])
   const universitiesList = Array.isArray(uniData) ? uniData : (uniData?.universities ?? [])
 
   const isFiltered = JSON.stringify(filters) !== JSON.stringify(defaultApplicationFilters)
@@ -70,9 +69,9 @@ export function ApplicationFiltersBar({ filters, onChange }: ApplicationFiltersB
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Countries</SelectItem>
-          {countriesList.map((c: any) => (
+          {countriesList.map((c) => (
             <SelectItem key={c.id} value={c.name}>
-              {c.flagUrl || c.flag || '🌐'} {c.name}
+              {c.flag} {c.name}
             </SelectItem>
           ))}
         </SelectContent>

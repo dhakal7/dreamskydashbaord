@@ -23,6 +23,11 @@ const update = async (req, res) => {
     sendSuccess(res, { message: "Visa case updated.", data: vc });
 };
 
+const updateChecklist = async (req, res) => {
+    const vc = await visaService.updateVisaChecklist(req.params.id, req.body?.checklist, req.user);
+    sendSuccess(res, { message: "Visa checklist updated.", data: vc });
+};
+
 const changeStatus = async (req, res) => {
     validateStatusChange(req.body);
     const vc = await visaService.changeStatus(req.params.id, req.body, req.user);
@@ -59,6 +64,7 @@ module.exports = {
     getOne,
     list,
     update,
+    updateChecklist,
     changeStatus,
     remove,
     dashboard,

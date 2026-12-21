@@ -24,7 +24,7 @@ export const defaultFollowUpFilters: FollowUpFilters = {
 }
 
 const priorities = ['low', 'medium', 'high', 'urgent']
-const channels = ['call', 'email', 'whatsapp', 'in_person', 'sms']
+const channels = ['call', 'email', 'whatsapp', 'in_person', 'meeting']
 
 export function FollowUpFiltersBar({
   filters,

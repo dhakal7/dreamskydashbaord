@@ -81,6 +81,25 @@ export function useCreateVisaCase() {
   })
 }
 
+export function useUpdateVisaChecklist() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, checklist }: { id: string; checklist: Array<{ step: string; completed: boolean; na: boolean }> }) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return visaApi.updateChecklist(id, checklist)
+    },
+    onSuccess: (_d, { id }) => {
+      qc.invalidateQueries({ queryKey: visaKeys.detail(id) })
+      qc.invalidateQueries({ queryKey: visaKeys.lists() })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err: any) => {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to update checklist'
+      toast.error(msg)
+    },
+  })
+}
+
 export function useChangeVisaStatus() {
   const qc = useQueryClient()
   return useMutation({

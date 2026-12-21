@@ -42,10 +42,22 @@
   --color-danger-600: #dc2626;
   --color-danger-700: #b91c1c;
 
+  /* Public Website Tokens (scoped usage in .public-site) */
+  --color-navy: #0a0a0a;
+  --color-redAccent: #dc2626;
+  --color-redAccentDark: #b91c1c;
+  --color-grayBg: #f8fafc;
+  --color-cardBg: #ffffff;
+  --color-darkCard: #141414;
+
   --shadow-soft: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
   --shadow-card: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 4px 12px -2px rgb(15 23 42 / 0.06);
   --shadow-elevated: 0 4px 6px -2px rgb(15 23 42 / 0.05), 0 12px 24px -4px rgb(15 23 42 / 0.10);
   --shadow-popover: 0 8px 16px -4px rgb(15 23 42 / 0.10), 0 20px 40px -8px rgb(15 23 42 / 0.16);
+  --shadow-glow: 0 12px 40px rgb(220 38 38 / 0.18);
+  --shadow-glow-lg: 0 20px 60px rgb(220 38 38 / 0.25);
+  --shadow-glass: 0 8px 32px rgb(0 0 0 / 0.04);
+  --shadow-premium: 0 20px 60px rgb(0 0 0 / 0.08);
 
   --color-background: rgb(var(--background));
   --color-foreground: rgb(var(--foreground));

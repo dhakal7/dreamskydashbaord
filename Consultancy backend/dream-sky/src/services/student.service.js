@@ -77,6 +77,7 @@ const SAFE_STUDENT_SCALARS = {
     nationality: true,
     currentStage: true,
     source: true,
+    intendedIntake: true,
     processingType: true,
     partnerConsultancyId: true,
     assignedCounselorId: true,
@@ -123,10 +124,19 @@ const formatStudentRecord = (student) => {
         bg.enrollmentType === "CLASS_ONLY" ||
         bg.type === "CLASS_ONLY"
     );
+    const leadCategory = resolveLeadCategory(student);
+    const rawIntake =
+        typeof student.intendedIntake === "string" && student.intendedIntake.trim()
+            ? student.intendedIntake.trim()
+            : typeof bg.intendedIntake === "string" && bg.intendedIntake.trim()
+                ? bg.intendedIntake.trim()
+                : null;
     return {
         ...student,
+        intendedIntake: rawIntake,
+        isIntakeMissing: !rawIntake && !isClassOnly && leadCategory === "CONSULTANCY",
         isClassOnly,
-        leadCategory: resolveLeadCategory(student),
+        leadCategory,
         leadStage: resolveLeadStage(student),
         trashReason: isTrashed ? (bg.trashReason || student.trashReason || null) : null,
         trashedAt: isTrashed ? (bg.trashedAt || student.trashedAt || student.updatedAt || null) : null,
@@ -195,6 +205,7 @@ const LIST_SELECT = {
     phone: true,
     currentStage: true,
     source: true,
+    intendedIntake: true,
     processingType: true,
     partnerConsultancyId: true,
     partnerConsultancy: { select: { id: true, name: true } },
@@ -448,6 +459,29 @@ const createStudent = async (data, currentUser = null) => {
     const existingBg = (typeof data.academicBackground === "object" && data.academicBackground !== null)
         ? { ...data.academicBackground }
         : {};
+    const resolvedIntake =
+        typeof data.intendedIntake === "string" && data.intendedIntake.trim()
+            ? data.intendedIntake.trim()
+            : typeof existingBg.intendedIntake === "string" && existingBg.intendedIntake.trim()
+                ? existingBg.intendedIntake.trim()
+                : null;
+    const isClassOnlyCreate = Boolean(
+        data.isClassOnly ||
+        existingBg.isClassOnly ||
+        existingBg.serviceType === "CLASS_ONLY" ||
+        existingBg.enrollmentType === "CLASS_ONLY" ||
+        existingBg.type === "CLASS_ONLY" ||
+        resolveLeadCategory({ academicBackground: existingBg, notes: data.notes }) !== "CONSULTANCY"
+    );
+    if (!isPreEnrollmentStage && !isClassOnlyCreate && !resolvedIntake) {
+        throw AppError.badRequest(
+            "Intended intake is required when creating a new consultancy student.",
+            "MISSING_INTENDED_INTAKE"
+        );
+    }
+    if (resolvedIntake) {
+        existingBg.intendedIntake = resolvedIntake;
+    }
     if (initialLeadStage) {
         existingBg.leadStage = initialLeadStage;
     } else {
@@ -489,6 +523,7 @@ const createStudent = async (data, currentUser = null) => {
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
         nationality: data.nationality?.trim() || null,
         source: data.source || null,
+        intendedIntake: resolvedIntake,
         currentStage: initialStage,
         academicBackground,
         processingType,
@@ -801,7 +836,7 @@ const isJsonFilterCompatibilityError = (err) => {
 };
 
 const listStudents = async (
-    { search, stage, stageIn, type, counselorId, source, isActive, createdFrom, createdTo, page, limit, sortBy, order, isClassOnly, leadCategory } = {},
+    { search, stage, stageIn, type, counselorId, source, isActive, createdFrom, createdTo, page, limit, sortBy, order, isClassOnly, leadCategory, intendedIntake, country } = {},
     currentUser = null
 ) => {
     const where = {};
@@ -899,6 +934,37 @@ const listStudents = async (
     }
 
     if (source) where.source = source;
+
+    const normalizedIntakeFilter =
+        typeof intendedIntake === "string" && intendedIntake.trim()
+            ? intendedIntake.trim()
+            : null;
+    if (normalizedIntakeFilter) {
+        where.AND = where.AND || [];
+        if (normalizedIntakeFilter.toUpperCase() === "MISSING") {
+            where.AND.push({
+                OR: [{ intendedIntake: null }, { intendedIntake: "" }],
+            });
+        } else {
+            where.AND.push({
+                intendedIntake: { equals: normalizedIntakeFilter, mode: "insensitive" },
+            });
+        }
+    }
+
+    const normalizedCountryFilter =
+        typeof country === "string" && country.trim()
+            ? country.trim()
+            : null;
+    if (normalizedCountryFilter) {
+        where.AND = where.AND || [];
+        where.AND.push({
+            OR: [
+                { notes: { contains: normalizedCountryFilter, mode: "insensitive" } },
+                { academicBackground: { path: ["preferredCountries"], array_contains: [normalizedCountryFilter] } },
+            ],
+        });
+    }
 
     // Date range filter on createdAt
     if (createdFrom || createdTo) {
@@ -999,7 +1065,20 @@ const listStudents = async (
                     bg.isClassOnly || bg.serviceType === "CLASS_ONLY" || bg.enrollmentType === "CLASS_ONLY" || bg.type === "CLASS_ONLY"
                 );
                 const matchesCategory = !normalizedLeadCategory || resolveLeadCategory(s) === normalizedLeadCategory;
-                return matchesClassOnly && matchesCategory;
+                const sIntake =
+                    (typeof s.intendedIntake === "string" && s.intendedIntake.trim()) ||
+                    (typeof bg.intendedIntake === "string" && bg.intendedIntake.trim()) ||
+                    "";
+                const matchesIntake = !normalizedIntakeFilter || (
+                    normalizedIntakeFilter.toUpperCase() === "MISSING"
+                        ? !sIntake
+                        : sIntake.toLowerCase() === normalizedIntakeFilter.toLowerCase()
+                );
+                const matchesCountry = !normalizedCountryFilter || (
+                    (Array.isArray(bg.preferredCountries) && bg.preferredCountries.some((c) => typeof c === "string" && c.toLowerCase() === normalizedCountryFilter.toLowerCase())) ||
+                    (typeof s.notes === "string" && s.notes.toLowerCase().includes(normalizedCountryFilter.toLowerCase()))
+                );
+                return matchesClassOnly && matchesCategory && matchesIntake && matchesCountry;
             });
 
             students = filtered.slice(skip, skip + pageSize);
@@ -1090,7 +1169,9 @@ const updateStudent = async (id, data, currentUser = null) => {
             isActive: true,
             currentStage: true,
             processingType: true,
+            intendedIntake: true,
             academicBackground: true,
+            familyBackground: true,
             assignedCounselorId: true,
             assignedCounselor: { select: { id: true, branchId: true } },
         },
@@ -1151,11 +1232,19 @@ const updateStudent = async (id, data, currentUser = null) => {
         }
     }
     if (data.notes !== undefined) update.notes = data.notes;
-    if (data.academicBackground !== undefined) {
+    const hasIncomingBg = data.academicBackground !== undefined;
+    const hasIncomingIntake = data.intendedIntake !== undefined;
+    if (hasIncomingIntake) {
+        update.intendedIntake =
+            typeof data.intendedIntake === "string" && data.intendedIntake.trim()
+                ? data.intendedIntake.trim()
+                : null;
+    }
+    if (hasIncomingBg || hasIncomingIntake) {
         const bg = (student.academicBackground && typeof student.academicBackground === "object")
             ? student.academicBackground
             : {};
-        const incomingBg = (data.academicBackground && typeof data.academicBackground === "object")
+        const incomingBg = (hasIncomingBg && data.academicBackground && typeof data.academicBackground === "object")
             ? data.academicBackground
             : {};
         const isPreEnrollment = ["LEAD", "PROSPECT"].includes(student.currentStage);
@@ -1164,6 +1253,13 @@ const updateStudent = async (id, data, currentUser = null) => {
             ...bg,
             ...incomingBg,
         };
+        if (hasIncomingIntake) {
+            if (update.intendedIntake) {
+                update.academicBackground.intendedIntake = update.intendedIntake;
+            } else {
+                delete update.academicBackground.intendedIntake;
+            }
+        }
         if (isPreEnrollment) {
             const requestedLeadStage = incomingBg.leadStage
                 ? String(incomingBg.leadStage).toUpperCase().replace(/-/g, "_")
@@ -1178,7 +1274,15 @@ const updateStudent = async (id, data, currentUser = null) => {
         }
     }
     if (data.financialBackground !== undefined) update.financialBackground = data.financialBackground;
-    if (data.familyBackground !== undefined) update.familyBackground = data.familyBackground;
+    if (data.familyBackground !== undefined) {
+        const existingFam = (student.familyBackground && typeof student.familyBackground === "object")
+            ? student.familyBackground
+            : {};
+        const incomingFam = (data.familyBackground && typeof data.familyBackground === "object")
+            ? data.familyBackground
+            : {};
+        update.familyBackground = { ...existingFam, ...incomingFam };
+    }
     // Handle processingType & partner consultancy updates
     if (data.processingType !== undefined) {
         update.processingType = data.processingType === "PARTNER_CONSULTANCY" ? "PARTNER_CONSULTANCY" : "SELF";
@@ -1264,6 +1368,7 @@ const changePipelineStage = async (id, payload, changedByOrUser) => {
         leadStage,
         reasonCode,
         email,
+        intendedIntake,
         followUpDate,
         followUpTime,
         datetime: rawDatetime,
@@ -1467,6 +1572,35 @@ const changePipelineStage = async (id, payload, changedByOrUser) => {
     const existingBg = (typeof student.academicBackground === "object" && student.academicBackground !== null)
         ? { ...student.academicBackground }
         : {};
+
+    // When converting a consultancy lead to an enrolled student, intendedIntake is mandatory.
+    if (targetMacroStage === "ENROLLED") {
+        const isClassOnlyStudent = Boolean(
+            existingBg.isClassOnly ||
+            existingBg.serviceType === "CLASS_ONLY" ||
+            existingBg.enrollmentType === "CLASS_ONLY" ||
+            existingBg.type === "CLASS_ONLY" ||
+            resolveLeadCategory(student) !== "CONSULTANCY"
+        );
+        const finalIntendedIntake =
+            (typeof intendedIntake === "string" && intendedIntake.trim()) ||
+            (typeof student.intendedIntake === "string" && student.intendedIntake.trim()) ||
+            (typeof existingBg.intendedIntake === "string" && existingBg.intendedIntake.trim()) ||
+            null;
+        if (!isClassOnlyStudent && !finalIntendedIntake) {
+            throw AppError.badRequest(
+                "Intended intake is required when converting a lead to a student.",
+                "MISSING_INTENDED_INTAKE"
+            );
+        }
+        if (finalIntendedIntake) {
+            updateData.intendedIntake = finalIntendedIntake;
+            existingBg.intendedIntake = finalIntendedIntake;
+        }
+    } else if (typeof intendedIntake === "string" && intendedIntake.trim()) {
+        updateData.intendedIntake = intendedIntake.trim();
+        existingBg.intendedIntake = intendedIntake.trim();
+    }
     if (targetLeadStage) {
         existingBg.leadStage = targetLeadStage;
     } else if (targetMacroStage && !["LEAD", "PROSPECT"].includes(targetMacroStage)) {

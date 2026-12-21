@@ -5,13 +5,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isMockMode } from '@/lib/api-client'
-import { classApi, type ClassListParams, type AttendanceBody, type ApiClass } from '@/api/class-api'
+import { classApi, type ClassListParams, type AttendanceBody, type ApiClass, type ExtendEnrollmentBody } from '@/api/class-api'
 
 export const classKeys = {
   all: ['classes'] as const,
   lists: () => [...classKeys.all, 'list'] as const,
   list: (p: ClassListParams) => [...classKeys.lists(), p] as const,
   detail: (id: string) => [...classKeys.all, 'detail', id] as const,
+  attendance: (classId: string) => [...classKeys.all, 'attendance', classId] as const,
+  frontDeskAlerts: () => [...classKeys.all, 'front-desk-alerts'] as const,
   myClasses: () => [...classKeys.all, 'my-classes'] as const,
   content: (classId: string) => [...classKeys.all, 'content', classId] as const,
   studentEnrollments: (studentId: string) => [...classKeys.all, 'student-enrollments', studentId] as const,
@@ -95,6 +97,38 @@ export function useDeleteClass() {
   })
 }
 
+export function useClassAttendance(classId: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: classKeys.attendance(classId),
+    queryFn: () => classApi.getAttendance(classId),
+    enabled: !isMockMode() && !!classId && (options?.enabled ?? true),
+  })
+}
+
+export function useFrontDeskClassAlerts(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: classKeys.frontDeskAlerts(),
+    queryFn: () => classApi.getFrontDeskAlerts(),
+    enabled: !isMockMode() && (options?.enabled ?? true),
+  })
+}
+
+export function useExtendEnrollment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ enrollmentId, body }: { enrollmentId: string; body: ExtendEnrollmentBody }) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return classApi.extendEnrollment(enrollmentId, body)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: classKeys.all })
+      qc.invalidateQueries({ queryKey: ['notifications'] })
+      toast.success('Class enrollment duration extended')
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+}
+
 export function useMarkAttendance() {
   const qc = useQueryClient()
   return useMutation({
@@ -104,7 +138,10 @@ export function useMarkAttendance() {
     },
     onSuccess: (_d, { classId }) => {
       qc.invalidateQueries({ queryKey: classKeys.detail(classId) })
+      qc.invalidateQueries({ queryKey: classKeys.attendance(classId) })
+      qc.invalidateQueries({ queryKey: classKeys.frontDeskAlerts() })
       qc.invalidateQueries({ queryKey: classKeys.all })
+      qc.invalidateQueries({ queryKey: ['notifications'] })
       toast.success('Attendance marked')
     },
     onError: (err: Error) => toast.error(err.message),
@@ -136,7 +173,9 @@ export function useUnenrollStudent() {
     },
     onSuccess: (_d, { classId }) => {
       qc.invalidateQueries({ queryKey: classKeys.detail(classId) })
+      qc.invalidateQueries({ queryKey: classKeys.frontDeskAlerts() })
       qc.invalidateQueries({ queryKey: classKeys.all })
+      qc.invalidateQueries({ queryKey: ['notifications'] })
       toast.success('Student unenrolled')
     },
     onError: (err: Error) => toast.error(err.message),

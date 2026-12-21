@@ -18,6 +18,7 @@ import type { University } from '@/types'
 
 import { isMockMode } from '@/lib/api-client'
 import { useUniversities } from '@/hooks/use-universities'
+import { getCountryFlag } from '@/lib/country-flags'
 
 export default function UniversitiesPage() {
   const [searchParams] = useSearchParams()
@@ -39,7 +40,8 @@ export default function UniversitiesPage() {
         name: u.name,
         countryId: u.countryId,
         countryName: u.country?.name ?? 'Country',
-        countryFlag: '🌐',
+        flag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
+        countryFlag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
         city: u.city ?? 'City',
         logo: u.logoUrl ?? undefined,
         website: u.websiteUrl ?? '',

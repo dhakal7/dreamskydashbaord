@@ -9,18 +9,18 @@ import {
 const icons = [Users, UserPlus, CalendarClock, FileStack, Mail, PlaneTakeoff, GraduationCap]
 const iconColors = ['#2563EB', '#7C3AED', '#D97706', '#0891B2', '#16A34A', '#DB2777', '#0EA5E9']
 
-// Map each stat label to its section route
+// Map each stat label to its section route with filter query params
 const LABEL_ROUTES: Record<string, string> = {
   'Total Students':     '/students',
-  'New Leads':          '/leads',
+  'New Leads':          '/leads?quick=recent30',
   'Active Leads':       '/leads',
   'Total Leads':        '/leads',
-  "Today's Follow-ups": '/follow-ups',
+  "Today's Follow-ups": '/follow-ups?status=pending',
   'Applications':       '/applications',
-  'Offer Letters':      '/applications',
-  'Visa Processing':    '/visa',
-  'Active Visa Cases':  '/visa',
-  'Enrolled Students':  '/students',
+  'Offer Letters':      '/applications?quick=offers',
+  'Visa Processing':    '/visa?status=active',
+  'Active Visa Cases':  '/visa?status=active',
+  'Enrolled Students':  '/students?quick=enrolled',
 }
 
 interface StatCardsProps {

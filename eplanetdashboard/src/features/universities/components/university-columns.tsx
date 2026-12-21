@@ -2,6 +2,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import type { University } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency } from '@/lib/utils'
+import { getCountryFlag } from '@/lib/country-flags'
 
 export const universityColumns: ColumnDef<University>[] = [
   {
@@ -29,7 +30,7 @@ export const universityColumns: ColumnDef<University>[] = [
       const uni = row.original
       return (
         <span className="flex items-center gap-1.5 text-sm">
-          <span>{uni.flag}</span>
+          <span>{uni.flag || getCountryFlag(uni.countryName)}</span>
           <span>{uni.countryName}</span>
         </span>
       )

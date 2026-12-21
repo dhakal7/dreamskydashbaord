@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Phone, Mail, Edit3, ArrowLeft, FileStack, FolderKanban, Clock3, CalendarClock, Trash2, KeyRound, Loader2 } from 'lucide-react'
+import { Phone, Mail, ArrowLeft, FileStack, FolderKanban, Clock3, CalendarClock, Trash2, KeyRound, Loader2, AlertTriangle, Calendar } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -29,7 +29,8 @@ import { TimelineTab } from './components/profile-tabs/timeline-tab'
 import { LifecycleTab } from './components/profile-tabs/lifecycle-tab'
 import { ProfileNotes } from './components/profile-notes'
 import { FollowUpCreateDialog } from '@/features/followups/components/followup-create-dialog'
-import { StudentFormDialog } from './components/student-form-dialog'
+import { EditStudyPreferencesDialog } from './components/section-edit-dialogs'
+import { isStudentIntakeMissing } from './lib/intake-options'
 import { TrashLeadDialog } from '@/features/leads/components/trash-lead-dialog'
 
 const tabs = [
@@ -60,8 +61,9 @@ export default function StudentProfilePage() {
 
   const [activeTab, setActiveTab] = useState('personal')
   const [followUpOpen, setFollowUpOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
+  const [setIntakeOpen, setSetIntakeOpen] = useState(false)
   const [trashDialogOpen, setTrashDialogOpen] = useState(false)
+  const canManageStudents = hasPermission(currentUser?.role ?? 'student', 'students.manage')
 
   const student = !isMockMode() && apiStudent
     ? adaptApiStudentToStudent(apiStudent)
@@ -135,6 +137,27 @@ export default function StudentProfilePage() {
                     Class Only
                   </Badge>
                 )}
+                {student.intendedIntake ? (
+                  <Badge variant="info" className="text-xs font-medium py-0 gap-1">
+                    <Calendar className="size-3" /> Intake: {student.intendedIntake}
+                  </Badge>
+                ) : isStudentIntakeMissing(student) ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <Badge variant="warning" className="text-xs font-medium py-0 gap-1">
+                      <AlertTriangle className="size-3" /> Intake Missing
+                    </Badge>
+                    {canManageStudents && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 px-2 text-[11px] border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                        onClick={() => setSetIntakeOpen(true)}
+                      >
+                        Set Intake
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
                 <span className="text-muted-foreground/40">•</span>
                 <span className="text-sm text-muted-foreground">Counselor: {student.counselorName}</span>
               </div>
@@ -178,16 +201,6 @@ export default function StudentProfilePage() {
                 {resendMutation.isPending ? 'Sending...' : 'Send Portal Credentials'}
               </Button>
             )}
-            {hasPermission(currentUser?.role ?? 'student', 'students.manage') && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 shadow-none gap-1.5"
-                onClick={() => setEditOpen(true)}
-              >
-                <Edit3 className="size-3.5" /> Edit
-              </Button>
-            )}
             {isAdmin && (
               <Button
                 variant="outline"
@@ -218,9 +231,9 @@ export default function StudentProfilePage() {
         initialStudentId={student.id}
       />
 
-      <StudentFormDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
+      <EditStudyPreferencesDialog
+        open={setIntakeOpen}
+        onOpenChange={setSetIntakeOpen}
         student={student}
       />
 

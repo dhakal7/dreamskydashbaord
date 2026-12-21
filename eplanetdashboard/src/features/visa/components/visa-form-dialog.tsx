@@ -19,7 +19,7 @@ import { useCreateVisaCase } from '@/hooks/use-visa'
 import { useAuthStore } from '@/store/auth-store'
 import { canViewStudent } from '@/lib/data-visibility'
 import { isMockMode } from '@/lib/api-client'
-import { countries } from '@/mock'
+import { useCountryOptions } from '@/hooks/use-universities'
 
 // ── Debounce helper ───────────────────────────────────────────────────────────
 function useDebouncedValue(value: string, delay = 300) {
@@ -54,6 +54,7 @@ interface VisaFormDialogProps {
 export function VisaFormDialog({ open, onOpenChange }: VisaFormDialogProps) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const mockStudents = useStudentsStore((s) => s.students)
+  const { countries } = useCountryOptions()
   const [studentSearch, setStudentSearch] = useState('')
   const debouncedSearch = useDebouncedValue(studentSearch.trim(), 300)
 

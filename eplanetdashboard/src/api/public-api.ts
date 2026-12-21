@@ -15,13 +15,21 @@ import type { ApiCountry, ApiUniversity, ApiCourse } from './university-api'
 // ─── Public inquiry ───────────────────────────────────────────────────────────
 
 export interface PublicInquiryBody {
-  firstName: string
-  lastName: string
-  email: string
-  phone?: string
-  message: string
+  name: string
+  phone: string
+  email?: string
+  preferredCountry?: string
+  countryInterest?: string
+  message?: string
+  notes?: string
+  firstName?: string
+  lastName?: string
   interestedCountry?: string
   interestedCourse?: string
+}
+
+export interface PublicSiteConfig {
+  landingPageEnabled: boolean
 }
 
 export interface ApiPublicInquiry {
@@ -52,6 +60,11 @@ export interface InquiryListResponse {
 
 export const publicApi = {
   // ── Unauthenticated public catalog ────────────────────────────────────────
+
+  /** GET /public/site-config — unauthenticated check for landing page visibility */
+  getSiteConfig(): Promise<PublicSiteConfig> {
+    return api.get('/public/site-config')
+  },
 
   /** GET /public/countries — public-facing country list (no auth required) */
   listCountries(): Promise<ApiCountry[]> {

@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, UserPlus, CalendarClock, CalendarDays, FileStack,
   PlaneTakeoff, FolderKanban, Landmark, Globe2, GraduationCap, BarChart3, Settings,
   Wallet, Link2, BookOpen, Bookmark, UserCog, CalendarCheck, DollarSign, ShieldAlert,
-  Award, Activity,
+  Award, Activity, ClipboardCheck, Banknote,
 } from 'lucide-react'
 import type { Role } from '@/types'
 import { hasPermission, type Permission } from '@/lib/rbac'
@@ -42,20 +42,22 @@ const all: Record<string, NavItem> = {
   events: { label: 'Events', to: '/events', icon: CalendarDays, permission: 'events.view' },
   users: { label: 'Users', to: '/users', icon: UserCog, permission: 'users.view' },
   fees: { label: 'Fees & Payments', to: '/fees', icon: DollarSign, permission: 'fees.view' },
+  testBookings: { label: 'IELTS/PTE Test Booking', to: '/test-bookings', icon: ClipboardCheck, permission: 'test-bookings.view' },
+  pettyCash: { label: 'Petty Cash', to: '/petty-cash', icon: Banknote, permission: 'petty-cash.view' },
   auditLogs: { label: 'Activity Log', to: '/audit-logs', icon: ShieldAlert, permission: 'dashboard.view' },
   staffMonitoring: { label: 'Staff Monitoring', to: '/staff-monitoring', icon: Activity, permission: 'dashboard.view' },
 }
 
 const byRole: Record<Role, (keyof typeof all)[]> = {
   super_admin: [
-    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
-    'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
+    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'testBookings', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'documents', 'universities', 'countries', 'courses', 'classes', 'fees', 'pettyCash', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
   branch_admin: [
-    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
-    'documents', 'universities', 'countries', 'courses', 'classes', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
+    'dashboard', 'staffMonitoring', 'students', 'leads', 'ieltsPteLeads', 'testBookings', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
+    'documents', 'universities', 'countries', 'courses', 'classes', 'pettyCash', 'reports', 'commissions', 'events', 'users', 'auditLogs', 'settings',
   ],
-  front_desk: ['dashboard', 'reception', 'fees', 'leads', 'ieltsPteLeads', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
+  front_desk: ['dashboard', 'reception', 'fees', 'pettyCash', 'leads', 'ieltsPteLeads', 'testBookings', 'students', 'followUps', 'appointments', 'classes', 'visaGranted', 'documents', 'settings'],
   counselor: [
     'dashboard', 'students', 'leads', 'followUps', 'appointments', 'applications', 'visa', 'visaGranted',
     'documents', 'commissions', 'events', 'reports', 'settings',

@@ -63,6 +63,7 @@ export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
   const [stageFilter, setStageFilter] = useState('all')
   const [sourceFilter, setSourceFilter] = useState('all')
   const [enrollmentFilter, setEnrollmentFilter] = useState<EnrollmentFilter>('all')
+  const [recentOnly, setRecentOnly] = useState(false)
 
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editingLead, setEditingLead] = useState<Lead | null>(null)
@@ -121,16 +122,18 @@ export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const thirtyDaysAgo = dayjs().subtract(30, 'day')
     return scopedCategoryLeads.filter((l) => {
       if (q && !`${l.name} ${l.email} ${l.phone} ${l.preferredTiming || ''}`.toLowerCase().includes(q)) return false
       if (stageFilter !== 'all' && l.stage !== stageFilter) return false
       if (sourceFilter !== 'all' && l.source !== sourceFilter) return false
+      if (recentOnly && !dayjs(l.createdAt || l.lastContact).isAfter(thirtyDaysAgo)) return false
       const isEnrolled = (l.enrollments?.length ?? 0) > 0
       if (enrollmentFilter === 'enrolled' && !isEnrolled) return false
       if (enrollmentFilter === 'pending' && isEnrolled) return false
       return true
     })
-  }, [scopedCategoryLeads, search, stageFilter, sourceFilter, enrollmentFilter])
+  }, [scopedCategoryLeads, search, stageFilter, sourceFilter, enrollmentFilter, recentOnly])
 
   const recentCount = useMemo(() => {
     const thirtyDaysAgo = dayjs().subtract(30, 'day')
@@ -301,7 +304,7 @@ export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
     },
   ], [category, canEnrollClasses, canManageLeads])
 
-  const isFiltered = search !== '' || stageFilter !== 'all' || sourceFilter !== 'all' || enrollmentFilter !== 'all'
+  const isFiltered = search !== '' || stageFilter !== 'all' || sourceFilter !== 'all' || enrollmentFilter !== 'all' || recentOnly
   const showLiveErrorState = !isMockMode() && isLiveError
 
   return (
@@ -319,22 +322,63 @@ export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
       />
 
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        <Card className="p-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setRecentOnly(false)
+            setEnrollmentFilter('all')
+            if (view === 'trash') setView('table')
+          }}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            !recentOnly && enrollmentFilter === 'all' && view !== 'trash' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Total {category} Leads</p>
           <p className="mt-1 text-xl font-semibold font-tabular">{showLiveErrorState ? '—' : scopedCategoryLeads.length}</p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (view === 'trash') setView('table')
+            setRecentOnly((prev) => !prev)
+          }}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            recentOnly && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">New (Last 30 Days)</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-brand-600 dark:text-brand-400">{showLiveErrorState ? '—' : recentCount}</p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (view === 'trash') setView('table')
+            setEnrollmentFilter((prev) => (prev === 'enrolled' ? 'all' : 'enrolled'))
+          }}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            enrollmentFilter === 'enrolled' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Enrolled in {category}</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-emerald-600 dark:text-emerald-400">{showLiveErrorState ? '—' : enrolledCount}</p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (view === 'trash') setView('table')
+            setEnrollmentFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+          }}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            enrollmentFilter === 'pending' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Pending Enrollment</p>
           <p className="mt-1 text-xl font-semibold font-tabular text-amber-600 dark:text-amber-400">{showLiveErrorState ? '—' : pendingEnrollmentCount}</p>
-        </Card>
+        </button>
       </div>
 
       {showLiveErrorState && view !== 'trash' && (
@@ -413,6 +457,7 @@ export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
                   setStageFilter('all')
                   setSourceFilter('all')
                   setEnrollmentFilter('all')
+                  setRecentOnly(false)
                 }}
               >
                 <X /> Clear

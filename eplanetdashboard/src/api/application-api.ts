@@ -12,6 +12,11 @@ export interface ApiApplication {
   universityId: string | null
   courseId: string | null
   status: string
+  intake?: string | null
+  deferredToIntake?: string | null
+  rejectionReason?: string | null
+  withdrawnReason?: string | null
+  withdrawnAt?: string | null
   intakeMonth: string | null
   intakeYear: number | null
   submittedAt: string | null
@@ -19,7 +24,7 @@ export interface ApiApplication {
   createdAt: string
   updatedAt: string
   student?: { id: string; firstName: string; lastName: string }
-  university?: { id: string; name: string } | null
+  university?: { id: string; name: string; country?: { id: string; name: string } | null } | null
   course?: { id: string; name: string } | null
   offers?: ApiOffer[]
 }
@@ -72,7 +77,11 @@ export const applicationApi = {
   update(id: string, body: Partial<CreateApplicationBody>): Promise<ApiApplication> {
     return api.put(`/applications/${id}`, body)
   },
-  changeStatus(id: string, status: string, meta?: { rejectionReason?: string; notes?: string }): Promise<ApiApplication> {
+  changeStatus(
+    id: string,
+    status: string,
+    meta?: { rejectionReason?: string; notes?: string; deferredToIntake?: string; withdrawnReason?: string }
+  ): Promise<ApiApplication> {
     return api.patch(`/applications/${id}/status`, { status, ...meta })
   },
   recordOffer(id: string, offer: { type: string; conditions?: string; deadline?: string; details?: any }): Promise<ApiOffer> {

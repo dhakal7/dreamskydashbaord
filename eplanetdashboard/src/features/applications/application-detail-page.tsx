@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Mail, Phone, GraduationCap, MapPin, Calendar, DollarSign, User, ShieldAlert, Award, FileText, ChevronRight, Loader2, PlaneTakeoff } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, GraduationCap, MapPin, Calendar, DollarSign, User, ShieldAlert, Award, FileText, ChevronRight, Loader2, PlaneTakeoff, CalendarClock, Ban, AlertTriangle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog'
 import { useApplicationsStore } from './store'
 import { useStudentsStore } from '@/features/students/store'
 import { Stepper, type Step, type TerminalStep } from '@/components/shared/stepper'
@@ -22,6 +26,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useVisaCases } from '@/hooks/use-visa'
 import { StartVisaDialog } from '@/features/students/components/profile-tabs/start-visa-dialog'
 import { ApplicationRejectionDialog } from './components/application-rejection-dialog'
+import { INTENDED_INTAKE_OPTIONS } from '@/features/students/lib/intake-options'
+import { resolveAppStage as sharedResolveAppStage, resolveRejectionReason } from './lib/application-stage'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
 
 // Helper to add days to a YYYY-MM-DD string
 function addDays(dateStr: string, days: number): string {
@@ -37,38 +44,8 @@ function addDays(dateStr: string, days: number): string {
   }
 }
 
-const BACKEND_STATUS_TO_STAGE: Record<string, ApplicationStage> = {
-  DRAFT: 'submitted',
-  SUBMITTED: 'submitted',
-  UNDER_REVIEW: 'university_review',
-  ACCEPTED: 'accepted',
-  REJECTED: 'rejected',
-  DEFERRED: 'conditional_offer',
-  WITHDRAWN: 'rejected',
-}
-
 export function resolveAppStage(status?: string, offers?: any[]): ApplicationStage {
-  const normStatus = (status || '').toUpperCase()
-  if (normStatus === 'REJECTED' || normStatus === 'WITHDRAWN') return 'rejected'
-
-  if (offers && offers.length > 0) {
-    const sorted = [...offers].sort((a, b) => 
-      new Date(b.receivedAt || b.createdAt || 0).getTime() - new Date(a.receivedAt || a.createdAt || 0).getTime()
-    )
-    const latestOffer = sorted[0]
-    const stageInDetails = latestOffer.details?.stage as ApplicationStage | undefined
-    if (stageInDetails) return stageInDetails
-
-    if (latestOffer.type === 'CONDITIONAL') return 'conditional_offer'
-    if (latestOffer.type === 'UNCONDITIONAL') {
-      if (normStatus === 'ACCEPTED') return 'accepted'
-      return 'unconditional_offer'
-    }
-  }
-
-  if (normStatus === 'ACCEPTED') return 'accepted'
-  if (!normStatus) return 'submitted'
-  return BACKEND_STATUS_TO_STAGE[normStatus] ?? 'submitted'
+  return sharedResolveAppStage(status, offers)
 }
 
 export default function ApplicationDetailPage() {
@@ -87,6 +64,12 @@ export default function ApplicationDetailPage() {
   const [isUpdatingStage, setIsUpdatingStage] = useState(false)
   const [visaDialogOpen, setVisaDialogOpen] = useState(false)
   const [rejectionDialogOpen, setRejectionDialogOpen] = useState(false)
+  const [deferDialogOpen, setDeferDialogOpen] = useState(false)
+  const [deferIntake, setDeferIntake] = useState('')
+  const [customDeferIntake, setCustomDeferIntake] = useState('')
+  const [deferNotes, setDeferNotes] = useState('')
+  const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false)
+  const [withdrawReason, setWithdrawReason] = useState('')
   const canStartVisa = hasPermission(currentUser.role, 'visa.manage') ||
     (currentUser.role !== 'student' && currentUser.role !== 'referral_agent')
 
@@ -104,7 +87,7 @@ export default function ApplicationDetailPage() {
         (apiApp.university as any)?.country?.name ||
         (apiApp.university as any)?.countryName ||
         universities.find((u) => u.id === apiApp.universityId || u.name === apiApp.university?.name)?.countryName ||
-        'Australia'
+        'Country Unspecified'
 
       return {
         id: apiApp.id,
@@ -121,7 +104,10 @@ export default function ApplicationDetailPage() {
         counselorName: 'Counselor',
         submittedDate: apiApp.submittedAt ?? apiApp.createdAt,
         intake: (apiApp as any).intake || (apiApp.intakeMonth && apiApp.intakeYear ? `${apiApp.intakeMonth} ${apiApp.intakeYear}` : 'Upcoming'),
-        tuitionUsd: 15000,
+        deferredToIntake: apiApp.deferredToIntake ?? null,
+        rejectionReason: resolveRejectionReason(apiApp),
+        withdrawnReason: apiApp.withdrawnReason ?? null,
+        tuitionUsd: typeof (apiApp.course as any)?.tuitionFee === 'number' ? (apiApp.course as any).tuitionFee : 15000,
         lastUpdate: apiApp.updatedAt ?? apiApp.createdAt,
       }
     }
@@ -209,7 +195,9 @@ export default function ApplicationDetailPage() {
   ]
 
   const terminalSteps: TerminalStep[] = [
-    { key: 'rejected', label: 'Application Rejected', description: 'Rejected by admissions', variant: 'danger' }
+    { key: 'rejected', label: 'Application Rejected', description: 'Rejected by admissions', variant: 'danger' },
+    { key: 'deferred', label: 'Intake Deferred', description: app.deferredToIntake ? `Deferred to ${app.deferredToIntake}` : 'Moved to a future intake', variant: 'danger' },
+    { key: 'withdrawn', label: 'Application Withdrawn', description: 'Withdrawn by student / consultancy', variant: 'danger' },
   ]
 
   // Construct dates for stages based on submittedDate and lastUpdate
@@ -247,10 +235,21 @@ export default function ApplicationDetailPage() {
   const nextStageIndex = linearFlow.indexOf(app.stage) + 1
   const nextStage = nextStageIndex < linearFlow.length ? linearFlow[nextStageIndex] : null
 
-  const handleStageChange = async (newStage: ApplicationStage, rejectionMeta?: { reason: string; notes: string }) => {
+  const handleStageChange = async (
+    newStage: ApplicationStage,
+    meta?: { reason?: string; notes?: string; deferredToIntake?: string; withdrawnReason?: string }
+  ) => {
     if (!app) return
-    if (newStage === 'rejected' && !rejectionMeta) {
+    if (newStage === 'rejected' && !meta?.reason) {
       setRejectionDialogOpen(true)
+      return
+    }
+    if (newStage === 'deferred' && !meta?.deferredToIntake) {
+      setDeferDialogOpen(true)
+      return
+    }
+    if (newStage === 'withdrawn' && meta === undefined) {
+      setWithdrawDialogOpen(true)
       return
     }
 
@@ -305,10 +304,21 @@ export default function ApplicationDetailPage() {
         }
         await applicationApi.changeStatus(app.id, 'SUBMITTED')
         toast.success('Stage updated to Submitted')
+      } else if (newStage === 'deferred') {
+        await applicationApi.changeStatus(app.id, 'DEFERRED', {
+          deferredToIntake: meta?.deferredToIntake,
+          notes: meta?.notes,
+        })
+        toast.success(`Application deferred to ${meta?.deferredToIntake}`)
+      } else if (newStage === 'withdrawn') {
+        await applicationApi.changeStatus(app.id, 'WITHDRAWN', {
+          withdrawnReason: meta?.withdrawnReason,
+        })
+        toast.success('Application marked as Withdrawn')
       } else if (newStage === 'rejected') {
         await applicationApi.changeStatus(app.id, 'REJECTED', {
-          rejectionReason: rejectionMeta?.reason,
-          notes: rejectionMeta?.notes,
+          rejectionReason: meta?.reason,
+          notes: meta?.notes,
         })
         toast.success('Application marked as Rejected with recorded reason')
       }
@@ -327,8 +337,29 @@ export default function ApplicationDetailPage() {
     await handleStageChange('rejected', { reason, notes })
   }
 
+  const handleConfirmDefer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const nextIntake = deferIntake === '__custom__' ? customDeferIntake.trim() : deferIntake.trim()
+    if (!nextIntake) {
+      toast.error('Please select or enter the new intake.')
+      return
+    }
+    await handleStageChange('deferred', { deferredToIntake: nextIntake, notes: deferNotes.trim() || undefined })
+    setDeferDialogOpen(false)
+    setDeferIntake('')
+    setCustomDeferIntake('')
+    setDeferNotes('')
+  }
+
+  const handleConfirmWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await handleStageChange('withdrawn', { withdrawnReason: withdrawReason.trim() || undefined })
+    setWithdrawDialogOpen(false)
+    setWithdrawReason('')
+  }
+
   const handleNextStage = () => {
-    if (nextStage) {
+    if (nextStage && app.stage !== 'deferred' && app.stage !== 'withdrawn' && app.stage !== 'rejected') {
       handleStageChange(nextStage)
     }
   }
@@ -395,12 +426,34 @@ export default function ApplicationDetailPage() {
               </div>
             )}
 
-            {canManage && app.stage === 'rejected' && (
+            {canManage && (app.stage === 'rejected' || app.stage === 'withdrawn') && (
               <Button size="sm" variant="outline" onClick={handleReopen} disabled={isUpdatingStage} className="h-9">
                 Reopen Application
               </Button>
             )}
-            {canManage && app.stage !== 'rejected' && nextStage && (
+            {canManage && app.stage !== 'rejected' && app.stage !== 'withdrawn' && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDeferDialogOpen(true)}
+                  disabled={isUpdatingStage}
+                  className="h-9 gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300"
+                >
+                  <CalendarClock className="size-3.5" /> Defer Intake
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setWithdrawDialogOpen(true)}
+                  disabled={isUpdatingStage}
+                  className="h-9 gap-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  <Ban className="size-3.5" /> Withdraw
+                </Button>
+              </>
+            )}
+            {canManage && app.stage !== 'rejected' && app.stage !== 'deferred' && app.stage !== 'withdrawn' && nextStage && (
               <Button
                 size="sm"
                 onClick={handleNextStage}
@@ -444,6 +497,41 @@ export default function ApplicationDetailPage() {
         </div>
       )}
 
+      {/* Terminal / Special Workflow Status Banners */}
+      {app.stage === 'deferred' && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs">
+          <CalendarClock className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Application Deferred</p>
+            <p className="mt-0.5">
+              New Intended Intake: <strong>{app.deferredToIntake || app.intake}</strong>
+            </p>
+          </div>
+        </div>
+      )}
+
+      {app.stage === 'withdrawn' && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-slate-500/10 border border-slate-500/30 text-slate-800 dark:text-slate-300 text-xs">
+          <Ban className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Application Withdrawn</p>
+            {app.withdrawnReason && <p className="mt-0.5">Reason: {app.withdrawnReason}</p>}
+          </div>
+        </div>
+      )}
+
+      {app.stage === 'rejected' && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-800 dark:text-red-300 text-xs">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Application Rejected</p>
+            <p className="mt-0.5">
+              Rejection Reason: <strong>{app.rejectionReason || 'No reason recorded'}</strong>
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Stepper Card */}
       <Card className="p-6 md:p-8 border-border/70 shadow-sm bg-card/60 backdrop-blur">
         <h2 className="text-sm font-bold text-foreground mb-6 uppercase tracking-wider">Application Tracking Timeline</h2>
@@ -451,7 +539,15 @@ export default function ApplicationDetailPage() {
           steps={steps}
           currentStepKey={app.stage}
           terminalSteps={terminalSteps}
-          activeTerminalKey={app.stage === 'rejected' ? 'rejected' : undefined}
+          activeTerminalKey={
+            app.stage === 'rejected'
+              ? 'rejected'
+              : app.stage === 'deferred'
+                ? 'deferred'
+                : app.stage === 'withdrawn'
+                  ? 'withdrawn'
+                  : undefined
+          }
           stepDates={stepDates}
           orientation="horizontal"
         />
@@ -497,7 +593,9 @@ export default function ApplicationDetailPage() {
                 <span className="text-xs text-muted-foreground block font-medium">Tuition Fees</span>
                 <span className="font-semibold text-foreground text-sm flex items-center gap-1.5 font-tabular">
                   <DollarSign className="size-4 text-muted-foreground" />
-                  <span>{uni ? `${uni.tuitionFromUsd.toLocaleString()} USD / Year` : `${app.tuitionUsd.toLocaleString()} USD`}</span>
+                  <span>
+                    {formatCountryTuition(app.tuitionUsd, app.countryName)} / Year ({getCountryCurrency(app.countryName).code})
+                  </span>
                 </span>
               </div>
 
@@ -653,6 +751,88 @@ export default function ApplicationDetailPage() {
           isSubmitting={isUpdatingStage}
         />
       )}
+
+      {/* Defer Intake Dialog */}
+      <Dialog open={deferDialogOpen} onOpenChange={setDeferDialogOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleConfirmDefer}>
+            <DialogHeader>
+              <DialogTitle>Defer Application Intake</DialogTitle>
+              <DialogDescription>
+                Move <strong>{app.studentName}</strong>&apos;s application at <strong>{app.universityName}</strong> to a new intake.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">New Intake *</label>
+                <Select value={deferIntake} onValueChange={setDeferIntake}>
+                  <SelectTrigger><SelectValue placeholder="Select new intake..." /></SelectTrigger>
+                  <SelectContent>
+                    {INTENDED_INTAKE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                    ))}
+                    <SelectItem value="__custom__">Other (enter custom intake)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {deferIntake === '__custom__' && (
+                  <Input
+                    placeholder="e.g. Nov 2026"
+                    value={customDeferIntake}
+                    onChange={(e) => setCustomDeferIntake(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Notes (optional)</label>
+                <Input
+                  placeholder="Reason for deferral..."
+                  value={deferNotes}
+                  onChange={(e) => setDeferNotes(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDeferDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={isUpdatingStage}>
+                {isUpdatingStage && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+                Confirm Deferral
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Withdraw Application Dialog */}
+      <Dialog open={withdrawDialogOpen} onOpenChange={setWithdrawDialogOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleConfirmWithdraw}>
+            <DialogHeader>
+              <DialogTitle>Withdraw Application</DialogTitle>
+              <DialogDescription>
+                Mark <strong>{app.studentName}</strong>&apos;s application at <strong>{app.universityName}</strong> as withdrawn.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Withdrawal Reason (optional)</label>
+                <Input
+                  placeholder="e.g. Student chose another university"
+                  value={withdrawReason}
+                  onChange={(e) => setWithdrawReason(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setWithdrawDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={isUpdatingStage}>
+                {isUpdatingStage && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+                Confirm Withdraw
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

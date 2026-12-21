@@ -13,7 +13,7 @@ export function UnauthorizedPage() {
         <h1 className="mt-4 text-2xl font-semibold">Access restricted</h1>
         <p className="mt-2 text-sm text-muted-foreground">Your role does not have permission to open this workspace.</p>
         <Button asChild className="mt-6">
-          <Link to="/">
+          <Link to="/dashboard">
             <ArrowLeft className="mr-2 size-4" /> Return to dashboard
           </Link>
         </Button>

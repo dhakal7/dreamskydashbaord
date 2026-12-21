@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { useCountriesStore } from '@/features/countries/store'
+import { useCountryOptions } from '@/hooks/use-universities'
 import { useUniversitiesStore } from '../store'
 import type { University } from '@/types'
 
@@ -20,7 +20,7 @@ interface UniversityDialogProps {
 }
 
 export function UniversityDialog({ university, open, onOpenChange }: UniversityDialogProps) {
-  const countries = useCountriesStore((s) => s.countries)
+  const { countries } = useCountryOptions()
   const addUniversity = useUniversitiesStore((s) => s.addUniversity)
   const updateUniversity = useUniversitiesStore((s) => s.updateUniversity)
 

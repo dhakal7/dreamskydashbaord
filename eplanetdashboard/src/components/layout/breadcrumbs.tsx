@@ -8,6 +8,8 @@ const labelOverrides: Record<string, string> = {
   'ielts-pte': 'IELTS / PTE Leads',
   ielts: 'IELTS Leads',
   pte: 'PTE Leads',
+  'test-bookings': 'IELTS/PTE Test Booking',
+  'petty-cash': 'Petty Cash',
 }
 
 export function Breadcrumbs() {
@@ -25,7 +27,7 @@ export function Breadcrumbs() {
 
   return (
     <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      <Link to="/" className="flex items-center hover:text-foreground">
+      <Link to="/dashboard" className="flex items-center hover:text-foreground">
         <Home className="size-3.5" />
       </Link>
       {segments.map((seg, i) => {

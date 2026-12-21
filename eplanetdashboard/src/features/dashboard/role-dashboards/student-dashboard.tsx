@@ -167,12 +167,20 @@ export function StudentDashboard() {
 
   const nextAppointment = myAppointments[0]
 
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
   const stats = [
     {
       label: 'Applications',
       value: isMock ? liveApplications.length : (dashboardQuery.data?.counts?.applications ?? liveApplications.length),
       icon: FileStack,
       color: '#2563EB',
+      onClick: () => scrollToSection('student-applications-section'),
     },
     {
       label: 'Visa Status',
@@ -180,6 +188,7 @@ export function StudentDashboard() {
       icon: PlaneTakeoff,
       color: '#7C3AED',
       sub: liveVisaCase?.overallStatus?.replace(/_/g, ' '),
+      onClick: () => scrollToSection('student-visa-section'),
     },
     {
       label: 'Documents',
@@ -187,12 +196,14 @@ export function StudentDashboard() {
       icon: FolderKanban,
       color: '#16A34A',
       sub: 'verified',
+      onClick: () => scrollToSection('student-documents-section'),
     },
     {
       label: 'Upcoming Appts',
       value: isMock ? myAppointments.length : (dashboardQuery.data?.counts?.upcomingAppointments ?? myAppointments.length),
       icon: CalendarClock,
       color: '#D97706',
+      onClick: () => scrollToSection('student-appointments-section'),
     },
   ]
 
@@ -270,7 +281,7 @@ export function StudentDashboard() {
           <RoleStatCards stats={stats} />
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card>
+            <Card id="student-appointments-section" className="scroll-mt-20">
               <CardHeader>
                 <CardTitle>Next Appointment</CardTitle>
                 <CardDescription>Your upcoming session</CardDescription>
@@ -288,7 +299,7 @@ export function StudentDashboard() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card id="student-applications-section" className="scroll-mt-20">
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle>My Applications</CardTitle>
@@ -317,7 +328,7 @@ export function StudentDashboard() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* ── My Documents (Student Review System) ── */}
-            <Card>
+            <Card id="student-documents-section" className="scroll-mt-20">
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle>My Documents</CardTitle>
@@ -392,7 +403,7 @@ export function StudentDashboard() {
             </Card>
 
             {liveVisaCase && (
-              <Card>
+              <Card id="student-visa-section" className="scroll-mt-20">
                 <CardHeader>
                   <CardTitle>Visa Progress</CardTitle>
                   <CardDescription>{liveVisaCase.overallStatus.replace(/_/g, ' ')}</CardDescription>

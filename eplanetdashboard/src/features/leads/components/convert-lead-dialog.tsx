@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { UserCheck, Mail, KeyRound, AlertCircle, Loader2 } from 'lucide-react'
+import { UserCheck, Mail, KeyRound, AlertCircle, Loader2, Calendar } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -10,8 +10,16 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { toast } from 'sonner'
 import { convertLeadToStudent, type LeadConversionResult } from '@/lib/lead-conversion'
+import { INTENDED_INTAKE_OPTIONS } from '@/features/students/lib/intake-options'
 import type { Lead } from '@/types'
 
 interface ConvertLeadDialogProps {
@@ -28,8 +36,11 @@ export function ConvertLeadDialog({
   onSuccess,
 }: ConvertLeadDialogProps) {
   const [email, setEmail] = useState('')
+  const [intendedIntake, setIntendedIntake] = useState('')
+  const [customIntake, setCustomIntake] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [intakeError, setIntakeError] = useState<string | null>(null)
 
   const hasExistingEmail = Boolean(
     lead?.email &&
@@ -41,11 +52,24 @@ export function ConvertLeadDialog({
   useEffect(() => {
     if (lead) {
       setEmail(hasExistingEmail ? lead.email : '')
+      const existingIntake = (lead.intendedIntake || '').trim()
+      if (existingIntake && !INTENDED_INTAKE_OPTIONS.includes(existingIntake)) {
+        setIntendedIntake('__custom__')
+        setCustomIntake(existingIntake)
+      } else {
+        setIntendedIntake(existingIntake)
+        setCustomIntake('')
+      }
       setError(null)
+      setIntakeError(null)
     }
   }, [lead, hasExistingEmail, open])
 
   if (!lead) return null
+
+  const isClassOnlyLead = Boolean(
+    lead.isClassOnly || lead.leadCategory === 'IELTS' || lead.leadCategory === 'PTE'
+  )
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,11 +97,18 @@ export function ConvertLeadDialog({
       return
     }
 
+    const finalIntake = intendedIntake === '__custom__' ? customIntake.trim() : intendedIntake.trim()
+    if (!isClassOnlyLead && !finalIntake) {
+      setIntakeError('Intended intake is required when converting a consultancy lead to a student.')
+      return
+    }
+
     setError(null)
+    setIntakeError(null)
     setIsSubmitting(true)
 
     try {
-      const result = await convertLeadToStudent(lead, trimmedEmail)
+      const result = await convertLeadToStudent(lead, trimmedEmail, finalIntake || undefined)
       if (result) {
         if (result.portalEmailWarning) {
           toast.warning(result.portalEmailWarning)
@@ -149,6 +180,47 @@ export function ConvertLeadDialog({
                 <p className="text-xs font-medium text-destructive mt-1">{error}</p>
               )}
             </div>
+
+            {!isClassOnlyLead && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Calendar className="size-3.5 text-muted-foreground" />
+                  Intended Intake <span className="text-destructive">*</span>
+                </label>
+                <Select
+                  value={intendedIntake}
+                  onValueChange={(val) => {
+                    setIntendedIntake(val)
+                    if (intakeError) setIntakeError(null)
+                  }}
+                  disabled={isSubmitting}
+                >
+                  <SelectTrigger className={intakeError ? 'border-destructive focus:ring-destructive' : ''}>
+                    <SelectValue placeholder="Select intended intake..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {INTENDED_INTAKE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                    ))}
+                    <SelectItem value="__custom__">Other (enter custom intake)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {intendedIntake === '__custom__' && (
+                  <Input
+                    placeholder="e.g. Nov 2026"
+                    value={customIntake}
+                    onChange={(e) => {
+                      setCustomIntake(e.target.value)
+                      if (intakeError) setIntakeError(null)
+                    }}
+                    disabled={isSubmitting}
+                  />
+                )}
+                {intakeError && (
+                  <p className="text-xs font-medium text-destructive mt-1">{intakeError}</p>
+                )}
+              </div>
+            )}
 
             <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground flex items-center gap-2">
               <KeyRound className="size-4 shrink-0 text-primary" />

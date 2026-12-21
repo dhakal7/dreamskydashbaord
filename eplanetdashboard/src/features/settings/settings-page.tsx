@@ -10,6 +10,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { toast } from 'sonner'
 import CommissionSetupPanel from './components/commission-setup-panel'
 import { RoleSettingsPanel } from './components/role-settings-panels'
+import { PublicWebsiteVisibilityCard } from './components/public-website-visibility-card'
 import { api, isMockMode } from '@/lib/api-client'
 
 /* ── Profile Section (Staff & Admin only) ────────────────────────────── */
@@ -331,6 +332,8 @@ export default function SettingsPage() {
 
       {isAdmin && (
         <>
+          <Separator />
+          <PublicWebsiteVisibilityCard />
           <Separator />
           <CommissionSetupPanel />
         </>

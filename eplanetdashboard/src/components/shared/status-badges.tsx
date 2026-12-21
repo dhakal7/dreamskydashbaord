@@ -40,6 +40,8 @@ export const applicationStageMeta: Record<ApplicationStage, { label: string; var
   conditional_offer: { label: 'Conditional Offer', variant: 'warning' },
   unconditional_offer: { label: 'Unconditional Offer', variant: 'warning' },
   accepted: { label: 'Accepted', variant: 'success' },
+  deferred: { label: 'Deferred', variant: 'warning' },
+  withdrawn: { label: 'Withdrawn', variant: 'slate' },
   rejected: { label: 'Rejected', variant: 'danger' },
 }
 

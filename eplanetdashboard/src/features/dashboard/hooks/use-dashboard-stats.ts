@@ -217,7 +217,7 @@ export interface CounselorDashboardData {
   activeStudents: number
   totalLeads: number
   stageBreakdown: Array<{ stage: string; count: number }>
-  upcomingFollowUps: Array<{ id: string; studentName: string; reminder: string; date: string; priority: Priority }>
+  upcomingFollowUps: Array<{ id: string; studentId?: string; studentName: string; reminder: string; date: string; priority: Priority }>
   commission: { earned: number; paid: number; pending: number; count: number }
 }
 
@@ -242,11 +242,24 @@ export function useCounselorDashboard(linkedId: string, counselorNameOverride?: 
       const summary = await dashboardApi.getCounselorSummary(linkedId)
 
       const stageCounts = new Map<string, number>()
+      const hasLeadStageBreakdown = Array.isArray(summary.leadStageBreakdown)
+
       summary.stageBreakdown.forEach(({ stage, count }) => {
         if (count <= 0) return
+        // When backend provides leadStageBreakdown, derive new/follow_up/assigned/counseling/interested from it
+        if (hasLeadStageBreakdown && (stage === 'LEAD' || stage === 'PROSPECT')) {
+          return
+        }
         const mapped = STAGE_TO_LEAD_STAGE[stage]
         if (mapped) stageCounts.set(mapped, (stageCounts.get(mapped) ?? 0) + count)
       })
+
+      if (hasLeadStageBreakdown) {
+        summary.leadStageBreakdown!.forEach(({ stage, count }) => {
+          if (count <= 0) return
+          stageCounts.set(stage, (stageCounts.get(stage) ?? 0) + count)
+        })
+      }
 
       const totalStudents = summary.totalStudents
       const activeTotal = summary.activeStudents
@@ -254,6 +267,7 @@ export function useCounselorDashboard(linkedId: string, counselorNameOverride?: 
 
       const followUpItems = (summary.upcomingFollowUps ?? []).map((f) => ({
         id: f.id,
+        studentId: f.studentId ?? undefined,
         studentName: f.studentName || 'Student',
         reminder: f.reminder || 'Follow-up reminder',
         date: f.date,

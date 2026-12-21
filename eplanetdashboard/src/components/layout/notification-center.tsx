@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Bell, CalendarClock, FileStack, PlaneTakeoff, Settings2, Wallet } from 'lucide-react'
+import { AlertTriangle, Bell, CalendarClock, CalendarPlus, FileStack, PlaneTakeoff, Settings2, UserMinus, Wallet } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useNotificationsStore } from '@/store/notifications-store'
 import { useAuthStore } from '@/store/auth-store'
 import { useNotifications, useMarkNotificationAsRead, useMarkAllNotificationsAsRead } from '@/hooks/use-notifications'
+import { useExtendEnrollment, useUnenrollStudent } from '@/hooks/use-classes'
 import { isMockMode } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import dayjs from 'dayjs'
@@ -39,7 +40,13 @@ export function NotificationCenter() {
   } = useNotifications(currentUser?.id ? { recipientUserId: currentUser.id } : {})
   const markAsReadMutation = useMarkNotificationAsRead()
   const markAllAsReadMutation = useMarkAllNotificationsAsRead()
+  const extendEnrollmentMutation = useExtendEnrollment()
+  const unenrollMutation = useUnenrollStudent()
   const isMock = isMockMode()
+  const canManageClassAlerts =
+    currentUser?.role === 'super_admin' ||
+    currentUser?.role === 'branch_admin' ||
+    currentUser?.role === 'front_desk'
 
   // Sync backend notifications when real mode API data arrives.
   // In live mode, the server response is authoritative so synthetic local or mock-template
@@ -56,24 +63,39 @@ export function NotificationCenter() {
         const meta = n.metadata || n.payload || {}
         const isStaffAlert = meta?.category === 'STAFF_OVERDUE_ALERT'
         const isAdminNudge = meta?.category === 'ADMIN_NUDGE'
+        const isAbsenceAlert = meta?.category === 'CONSECUTIVE_ABSENCE_ALERT'
+        const is45DayReminder = meta?.category === 'CLASS_45_DAY_REMINDER'
         const isFollowUp =
           meta?.action ||
           isStaffAlert ||
           isAdminNudge ||
+          isAbsenceAlert ||
+          is45DayReminder ||
           String(n.title || n.subject || '').toLowerCase().includes('follow-up')
         const nudgeLink =
-          isAdminNudge
-            ? meta?.studentId
+          isAdminNudge || isAbsenceAlert || is45DayReminder
+            ? meta?.studentId && isAbsenceAlert
               ? `/students/${meta.studentId}`
               : meta?.classId
                 ? `/classes/${meta.classId}`
-                : undefined
+                : meta?.studentId
+                  ? `/students/${meta.studentId}`
+                  : undefined
             : undefined
         return {
           id: n.id,
           type: (isFollowUp ? 'follow_up' : 'system') as AppNotification['type'],
-          category: isStaffAlert ? 'STAFF_OVERDUE_ALERT' : isAdminNudge ? 'ADMIN_NUDGE' : undefined,
+          category: isStaffAlert
+            ? 'STAFF_OVERDUE_ALERT'
+            : isAdminNudge
+              ? 'ADMIN_NUDGE'
+              : isAbsenceAlert
+                ? 'CONSECUTIVE_ABSENCE_ALERT'
+                : is45DayReminder
+                  ? 'CLASS_45_DAY_REMINDER'
+                  : undefined,
           linkTo: isStaffAlert ? '/staff-monitoring?tab=alerts' : nudgeLink,
+          metadata: meta,
           title: n.title || n.subject || 'Notification',
           description: n.body,
           timestamp: n.createdAt,
@@ -169,18 +191,46 @@ export function NotificationCenter() {
             </div>
           ) : (
             visibleNotifications.map((n) => {
-              const isStaffAlert = n.category === 'STAFF_OVERDUE_ALERT' || n.category === 'ADMIN_NUDGE'
-              const Icon = isStaffAlert ? AlertTriangle : (iconByType[n.type] || Settings2)
+              const isStaffAlert =
+                n.category === 'STAFF_OVERDUE_ALERT' ||
+                n.category === 'ADMIN_NUDGE' ||
+                n.category === 'CONSECUTIVE_ABSENCE_ALERT'
+              const is45DayReminder = n.category === 'CLASS_45_DAY_REMINDER'
+              const meta = n.metadata || {}
+              const showClassActions =
+                !isMock &&
+                is45DayReminder &&
+                canManageClassAlerts &&
+                Boolean(meta.enrollmentId && meta.classId && meta.studentId)
+              const Icon = isStaffAlert
+                ? AlertTriangle
+                : is45DayReminder
+                  ? CalendarPlus
+                  : iconByType[n.type] || Settings2
               return (
-                <button
+                <div
                   key={n.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     handleMarkAsRead(n.id)
                     if (n.linkTo) navigate(n.linkTo)
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      handleMarkAsRead(n.id)
+                      if (n.linkTo) navigate(n.linkTo)
+                    }
+                  }}
                   className={cn(
                     'flex w-full items-start gap-3 border-b border-border/60 px-3.5 py-3 text-left transition-colors last:border-0 hover:bg-accent cursor-pointer',
-                    !n.read && (isStaffAlert ? 'bg-rose-50/70 dark:bg-rose-950/20' : 'bg-brand-50/60 dark:bg-brand-500/5')
+                    !n.read &&
+                      (isStaffAlert
+                        ? 'bg-rose-50/70 dark:bg-rose-950/20'
+                        : is45DayReminder
+                          ? 'bg-amber-50/70 dark:bg-amber-950/20'
+                          : 'bg-brand-50/60 dark:bg-brand-500/5')
                   )}
                 >
                   <span
@@ -188,7 +238,9 @@ export function NotificationCenter() {
                       'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
                       isStaffAlert
                         ? 'bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400'
-                        : 'bg-secondary text-muted-foreground'
+                        : is45DayReminder
+                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400'
+                          : 'bg-secondary text-muted-foreground'
                     )}
                   >
                     <Icon className="size-3.5" />
@@ -199,9 +251,59 @@ export function NotificationCenter() {
                       {!n.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
                     </span>
                     <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">{n.description}</span>
+                    {showClassActions && (
+                      <div
+                        className="mt-2 flex flex-wrap items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px] gap-1 border-rose-300 text-rose-700 hover:bg-rose-50"
+                          disabled={unenrollMutation.isPending}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (
+                              !window.confirm(
+                                `Remove "${meta.studentName || 'student'}" from "${meta.className || 'class'}"?`
+                              )
+                            ) {
+                              return
+                            }
+                            unenrollMutation.mutate(
+                              { classId: String(meta.classId), studentId: String(meta.studentId) },
+                              { onSuccess: () => handleMarkAsRead(n.id) }
+                            )
+                          }}
+                        >
+                          <UserMinus className="size-3" />
+                          Remove
+                        </Button>
+                        {[15, 30, 45].map((days) => (
+                          <Button
+                            key={days}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                            disabled={extendEnrollmentMutation.isPending}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              extendEnrollmentMutation.mutate(
+                                { enrollmentId: String(meta.enrollmentId), body: { extendDays: days } },
+                                { onSuccess: () => handleMarkAsRead(n.id) }
+                              )
+                            }}
+                          >
+                            +{days}d
+                          </Button>
+                        ))}
+                      </div>
+                    )}
                     <span className="mt-1 block text-[11px] text-muted-foreground/70">{dayjs(n.timestamp).fromNow()}</span>
                   </span>
-                </button>
+                </div>
               )
             })
           )}

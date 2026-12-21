@@ -32,6 +32,7 @@ import {
   classKeys,
   useClass,
   useClasses,
+  useClassAttendance,
   useMarkAttendance,
   useClassContent,
   useEnrollStudent,
@@ -103,6 +104,12 @@ export default function ClassDetailPage() {
     isError: isContentError,
     refetch: refetchContent,
   } = useClassContent(id!)
+  const {
+    data: liveAttendance,
+    isLoading: isAttendanceLoading,
+    isError: isAttendanceError,
+    refetch: refetchAttendance,
+  } = useClassAttendance(id!)
   const { data: allClassesData, isLoading: isClassesListLoading } = useClasses()
 
   const availableStudents = useMemo(() => {
@@ -378,22 +385,51 @@ export default function ClassDetailPage() {
   }
 
   const liveEnrollments = activeLiveClass?.enrollments
+  const liveStudentStatsMap = new Map<string, { attendancePct: number | null; consecutiveAbsentCount: number }>()
+  if (!isMockMode() && Array.isArray(liveAttendance?.studentStats)) {
+    for (const stat of liveAttendance.studentStats) {
+      liveStudentStatsMap.set(stat.studentId, {
+        attendancePct: stat.attendancePct,
+        consecutiveAbsentCount: stat.consecutiveAbsentCount,
+      })
+    }
+  }
   const storeEnrollments = (getClassEnrollments(cls?.id ?? '').length > 0 ? getClassEnrollments(cls?.id ?? '') : getClassEnrollments(id!))
   const roster = !isMockMode()
     ? Array.isArray(liveEnrollments)
-      ? liveEnrollments.map((e: any) => ({
-          id: e.id,
-          classId: cls.id,
-          studentId: e.studentId,
-          studentName: e.student ? `${e.student.firstName || ''} ${e.student.lastName || ''}`.trim() : 'Student',
-          studentPhone: e.student?.phone || '',
-          enrolledAt: e.enrolledAt,
-          attendancePct: null as number | null,
-          progress: null as number | null,
-        }))
+      ? liveEnrollments.map((e: any) => {
+          const stat = liveStudentStatsMap.get(e.studentId)
+          const streak = Math.max(
+            stat?.consecutiveAbsentCount ?? 0,
+            typeof e.lastConsecutiveAbsentCount === 'number' ? e.lastConsecutiveAbsentCount : 0
+          )
+          return {
+            id: e.id,
+            classId: cls.id,
+            studentId: e.studentId,
+            studentName: e.student ? `${e.student.firstName || ''} ${e.student.lastName || ''}`.trim() : 'Student',
+            studentPhone: e.student?.phone || '',
+            enrolledAt: e.enrolledAt,
+            attendancePct: stat?.attendancePct ?? null,
+            consecutiveAbsentCount: streak,
+            progress: null as number | null,
+          }
+        })
       : []
     : storeEnrollments
-  const attendance = !isMockMode() ? [] : getClassAttendance(cls?.id ?? '')
+  const attendance = !isMockMode()
+    ? (liveAttendance?.sessions ?? []).map((s) => ({
+        id: s.id,
+        classId: cls.id,
+        className: cls.name,
+        date: s.date,
+        presentCount: s.presentCount + s.lateCount,
+        absentCount: s.absentCount,
+        lateCount: s.lateCount,
+        excusedCount: s.excusedCount,
+        totalCount: s.totalCount,
+      }))
+    : getClassAttendance(cls?.id ?? '')
   const materials = !isMockMode()
     ? (liveContent ?? []).map((c) => {
         const resolvedFileUrl = c.fileUrl ?? c.url ?? undefined
@@ -545,6 +581,11 @@ export default function ClassDetailPage() {
                             {e.progress !== null && e.progress !== undefined && (
                               <span className="font-tabular">{e.progress}% progress</span>
                             )}
+                            {typeof (e as any).consecutiveAbsentCount === 'number' && (e as any).consecutiveAbsentCount >= 4 && (
+                              <Badge className="bg-rose-600 text-white text-[10px] py-0 px-1.5">
+                                {(e as any).consecutiveAbsentCount} Absent in a row
+                              </Badge>
+                            )}
                             {e.attendancePct !== null && e.attendancePct !== undefined && (
                               <span className="font-tabular">{e.attendancePct}% attendance</span>
                             )}
@@ -587,19 +628,28 @@ export default function ClassDetailPage() {
                   <CardDescription>Recent session records</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {!isMockMode() ? (
+                  {!isMockMode() && isAttendanceLoading ? (
+                    <div className="py-8 text-center text-xs text-muted-foreground">
+                      Loading attendance records…
+                    </div>
+                  ) : !isMockMode() && isAttendanceError ? (
+                    <div className="py-6 flex flex-col items-center justify-center gap-2 text-center">
+                      <p className="text-xs font-semibold text-destructive">Failed to load attendance history</p>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => refetchAttendance()}>
+                        Retry
+                      </Button>
+                    </div>
+                  ) : attendance.length === 0 ? (
                     <EmptyState
                       icon={ClipboardCheck}
-                      title="Mark daily attendance from the Roster tab"
-                      description="Select present or absent for each student in the Roster tab and click 'Submit Attendance' to save daily attendance records to the server."
+                      title="No attendance recorded yet"
+                      description="Select present or absent for each student in the Roster tab and click 'Submit Attendance' to save daily attendance records."
                       className="py-8"
                     />
-                  ) : attendance.length === 0 ? (
-                    <EmptyState icon={ClipboardCheck} title="No attendance recorded yet" className="py-8" />
                   ) : null}
                   <div className="space-y-2.5">
                     {attendance.map((a) => {
-                      const pct = Math.round((a.presentCount / a.totalCount) * 100)
+                      const pct = a.totalCount > 0 ? Math.round((a.presentCount / a.totalCount) * 100) : 0
                       return (
                         <div key={a.id} className="rounded-lg border border-border/70 p-3">
                           <div className="flex items-center justify-between text-[13px]">
@@ -608,8 +658,8 @@ export default function ClassDetailPage() {
                           </div>
                           <div className="mt-2 flex items-center gap-2">
                             <Progress value={pct} className="flex-1" />
-                            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground font-tabular">
-                              {a.presentCount}/{a.totalCount}
+                            <span className="w-24 shrink-0 text-right text-xs text-muted-foreground font-tabular">
+                              {a.presentCount}/{a.totalCount} ({pct}%)
                             </span>
                           </div>
                         </div>

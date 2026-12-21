@@ -15,11 +15,12 @@ import { useCancelFollowUp, useUpdateFollowUp } from '@/hooks/use-followups'
 import { useFollowUpsStore } from '../store'
 import type { FollowUp } from '@/types'
 
-const channelIcons = {
+const channelIcons: Record<FollowUp['channel'], typeof Phone> = {
   call: Phone,
   email: Mail,
   whatsapp: MessageSquare,
   in_person: User,
+  meeting: User,
   sms: MessageSquare,
 }
 

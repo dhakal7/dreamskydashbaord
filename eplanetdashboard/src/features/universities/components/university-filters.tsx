@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { countries } from '@/mock'
+import { useCountryOptions } from '@/hooks/use-universities'
 
 export interface UniversityFilters {
   search: string
@@ -24,6 +24,7 @@ interface UniversityFiltersBarProps {
 }
 
 export function UniversityFiltersBar({ filters, onChange }: UniversityFiltersBarProps) {
+  const { countries } = useCountryOptions()
   const isFiltered = JSON.stringify(filters) !== JSON.stringify(defaultUniversityFilters)
 
   return (

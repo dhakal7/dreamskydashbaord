@@ -3,9 +3,11 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { counselors, countries } from '@/mock'
+import { counselors } from '@/mock'
+import { useCountryOptions } from '@/hooks/use-universities'
 
 export function AdvancedFilters({ onReset }: { onReset?: () => void }) {
+  const { countries } = useCountryOptions()
   return (
     <Card className="p-4">
       <div className="mb-3 flex items-center justify-between">
@@ -41,7 +43,7 @@ export function AdvancedFilters({ onReset }: { onReset?: () => void }) {
           <SelectTrigger><SelectValue placeholder="Country" /></SelectTrigger>
           <SelectContent>
             {countries.map((country) => (
-              <SelectItem key={country.id} value={country.name}>{country.name}</SelectItem>
+              <SelectItem key={country.id} value={country.name}>{country.flag} {country.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>

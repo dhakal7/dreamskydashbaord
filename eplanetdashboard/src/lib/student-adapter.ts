@@ -119,6 +119,12 @@ export function adaptApiStudentToStudent(apiStudent: ApiStudent): Student {
     partnerConsultancyName: apiStudent.partnerConsultancy?.name ?? undefined,
     preferredCountries: parsedCountries,
     preferredLevel: parsedLevel,
+    intendedIntake:
+      typeof apiStudent.intendedIntake === 'string' && apiStudent.intendedIntake.trim()
+        ? apiStudent.intendedIntake.trim()
+        : typeof acad.intendedIntake === 'string' && acad.intendedIntake.trim()
+          ? acad.intendedIntake.trim()
+          : undefined,
     budgetUsd: acad.budgetUsd || 0,
     englishTest: acad.englishTest || { type: 'None', overallScore: 0, testDate: '' },
     academics: Array.isArray(acad.records) ? acad.records : Array.isArray(acad.academics) ? acad.academics : [],

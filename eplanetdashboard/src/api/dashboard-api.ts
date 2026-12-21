@@ -20,10 +20,12 @@ export interface DashboardSummary {
 
 export interface CounselorSummary {
   stageBreakdown: Array<{ stage: string; count: number }>
+  leadStageBreakdown?: Array<{ stage: string; count: number }>
   totalStudents: number
   activeStudents: number
   upcomingFollowUps: Array<{
     id: string
+    studentId?: string | null
     studentName: string
     reminder: string
     date: string
@@ -246,7 +248,13 @@ export interface StaffPerformanceResponse {
 
 export interface ActionQueueItem {
   id: string
-  itemType: 'OVERDUE_FOLLOW_UP' | 'MISSED_APPOINTMENT' | 'TODAY_APPOINTMENT' | 'TODAY_FOLLOW_UP' | 'UNCONTACTED_LEAD'
+  itemType:
+    | 'OVERDUE_FOLLOW_UP'
+    | 'MISSED_APPOINTMENT'
+    | 'TODAY_APPOINTMENT'
+    | 'TODAY_FOLLOW_UP'
+    | 'INACTIVE_ASSIGNED_LEAD'
+    | 'UNCONTACTED_LEAD'
   studentId: string
   appointmentId?: string
   studentName: string
@@ -263,11 +271,24 @@ export interface ActionQueueResponse {
   counts: {
     total: number
     overdueFollowUps: number
+    missedAppointments?: number
+    overdueTotal?: number
     todaysFollowUps: number
     todaysAppointments: number
+    inactiveLeads?: number
     uncontactedLeads: number
   }
   items: ActionQueueItem[]
+}
+
+export interface AdminSiteConfig {
+  landingPageEnabled: boolean
+  updatedAt: string | null
+  updatedBy: {
+    id: string
+    name: string
+    email: string
+  } | null
 }
 
 export const dashboardApi = {
@@ -344,5 +365,15 @@ export const dashboardApi = {
   /** POST /dashboard/staff-monitoring/reminders/send-now — immediately send pending staff reminders */
   triggerStaffRemindersNow(body?: { staffUserId?: string | null; branchId?: string | null }): Promise<SendRemindersNowResponse> {
     return api.post('/dashboard/staff-monitoring/reminders/send-now', body || {})
+  },
+
+  /** GET /dashboard/site-config — SUPER_ADMIN check for public landing page visibility */
+  getSiteConfig(): Promise<AdminSiteConfig> {
+    return api.get('/dashboard/site-config')
+  },
+
+  /** PATCH /dashboard/site-config — toggle public landing page ON/OFF */
+  updateSiteConfig(body: { landingPageEnabled: boolean }): Promise<AdminSiteConfig> {
+    return api.patch('/dashboard/site-config', body)
   },
 }

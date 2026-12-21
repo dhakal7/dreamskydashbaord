@@ -32,7 +32,11 @@ export interface LeadConversionResult {
  * Accepts the full Lead object to avoid the "lead not found in local store"
  * bug that occurred in live mode where leads come from the backend, not local store.
  */
-export async function convertLeadToStudent(lead: Lead, emailOverride?: string): Promise<LeadConversionResult | null> {
+export async function convertLeadToStudent(
+  lead: Lead,
+  emailOverride?: string,
+  intendedIntakeOverride?: string
+): Promise<LeadConversionResult | null> {
   if (!lead) {
     console.warn('[lead-conversion] No lead provided')
     return null
@@ -50,15 +54,17 @@ export async function convertLeadToStudent(lead: Lead, emailOverride?: string): 
   }
 
   const finalEmail = (emailOverride?.trim() || lead.email)?.trim()
+  const finalIntake = (intendedIntakeOverride?.trim() || lead.intendedIntake || '').trim()
 
   // ── REAL MODE: promote the existing backend record to ENROLLED ─────────────
   if (!isMockMode()) {
     // The lead is already stored in the backend as a student at LEAD/PROSPECT stage.
-    // Promote pipeline stage to ENROLLED with the mandatory student email.
+    // Promote pipeline stage to ENROLLED with the mandatory student email & intended intake.
     // The backend provisions the student portal account and emails temporary credentials.
     const updated = await studentApi.changePipeline(lead.id, {
       stage: 'ENROLLED',
       email: finalEmail || undefined,
+      ...(finalIntake ? { intendedIntake: finalIntake } : {}),
     })
 
     // Clean up any persisted frontend stage override for this lead
@@ -131,6 +137,7 @@ export async function convertLeadToStudent(lead: Lead, emailOverride?: string): 
     countryCounselorAssignments: lead.countryCounselorAssignments ?? [assignment],
     preferredCountries: [selectedCountry],
     preferredLevel: lead.interestedLevel,
+    intendedIntake: finalIntake || undefined,
     budgetUsd: lead.budgetUsd ?? 0,
     englishTest: { type: 'None' },
     academics: [],

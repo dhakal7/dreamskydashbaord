@@ -2,6 +2,7 @@ const prisma = require("../prisma");
 const { sendSuccess, sendCreated } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
 const { sendNotificationEmail } = require("../services/email.service");
+const siteConfigService = require("../services/site-config.service");
 
 // ─── Public Listings (unauthenticated) ───────────────────────────────────────
 
@@ -300,8 +301,21 @@ const markInquiryConverted = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/public/site-config
+ * Unauthenticated public site visibility check (landingPageEnabled only).
+ */
+const getPublicSiteConfig = async (req, res, next) => {
+  try {
+    const config = await siteConfigService.getPublicSiteConfig();
+    sendSuccess(res, { data: { landingPageEnabled: Boolean(config.landingPageEnabled) } });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   listPublicCountries, listPublicUniversities, getPublicUniversity,
-  listPublicCourses, submitPublicInquiry,
+  listPublicCourses, submitPublicInquiry, getPublicSiteConfig,
   listInquiries, getInquiry, markInquiryConverted,
 };

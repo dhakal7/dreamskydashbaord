@@ -42,7 +42,7 @@ const mockGlobalPrisma = new Proxy(
       if (prop === "$transaction") {
         return async (arg) => (Array.isArray(arg) ? Promise.all(arg) : arg(mockGlobalPrisma));
       }
-      if (prop === "$disconnect" || prop === "$connect") return async () => {};
+      if (prop === "$disconnect" || prop === "$connect") return async () => { };
       return makeDefaultModelProxy(prop);
     },
   }
@@ -699,8 +699,9 @@ test("getMyActionQueue scopes to requested counselorId for SUPER_ADMIN dashboard
     prismaClient: customPrisma,
   });
 
-  assert.equal(capturedStudentWheres.length, 2);
+  assert.equal(capturedStudentWheres.length, 3);
   assert.equal(capturedStudentWheres[0].assignedCounselorId, "co-amit");
   assert.equal(capturedStudentWheres[1].assignedCounselorId, "co-amit");
+  assert.equal(capturedStudentWheres[2].assignedCounselorId, "co-amit");
   assert.equal(capturedApptWhere.counselorId, "co-amit");
 });

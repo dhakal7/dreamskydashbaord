@@ -29,8 +29,28 @@ import { useUsersStore } from '@/features/users/store'
 import { counselors as mockCounselors } from '@/mock'
 import type { FollowUp } from '@/types'
 
-const channels: FollowUp['channel'][] = ['call', 'email', 'whatsapp', 'in_person', 'sms']
+const channels: FollowUp['channel'][] = ['call', 'email', 'whatsapp', 'in_person', 'meeting']
 const priorities: FollowUp['priority'][] = ['low', 'medium', 'high', 'urgent']
+
+export function mapFollowUpChannelToApi(
+  channel: string
+): 'EMAIL' | 'PHONE' | 'WHATSAPP' | 'IN_PERSON' | 'MEETING' {
+  switch (channel.trim().toLowerCase()) {
+    case 'call':
+    case 'phone':
+      return 'PHONE'
+    case 'email':
+      return 'EMAIL'
+    case 'whatsapp':
+      return 'WHATSAPP'
+    case 'in_person':
+      return 'IN_PERSON'
+    case 'meeting':
+    case 'sms':
+    default:
+      return 'MEETING'
+  }
+}
 
 interface FollowUpCreateDialogProps {
   open: boolean
@@ -123,6 +143,7 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
   const [channel, setChannel] = useState<FollowUp['channel']>('call')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('09:30')
+  const [scheduleNextReminder, setScheduleNextReminder] = useState(true)
   const [notes, setNotes] = useState('')
 
   useEffect(() => {
@@ -143,11 +164,11 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
       const defaultTime = `${String(now.getHours()).padStart(2, '0')}:${String(Math.ceil(now.getMinutes() / 15) * 15).padStart(2, '0')}`
       setDate(defaultDate)
       setTime(defaultTime === '24:00' ? '23:45' : defaultTime)
-      if (initialStudentId && availableStudents.some((student) => student.id === initialStudentId)) {
+      if (initialStudentId) {
         setStudentId(initialStudentId)
       }
     }
-  }, [availableStudents, initialStudentId, open])
+  }, [initialStudentId, open])
 
   const selectedStudent = availableStudents.find((student) => student.id === studentId)
   const selectedCounselor = counselors.find((c) => c.id === counselorId)
@@ -159,6 +180,7 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
     setChannel('call')
     setDate(toLocalDateStr(new Date()))
     setTime('09:30')
+    setScheduleNextReminder(true)
     setNotes('')
     if (currentUser.role !== 'counselor' && counselors.length > 0) {
       setCounselorId(counselors[0].id)
@@ -166,28 +188,37 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
   }
 
   const handleCreate = () => {
-    if (!studentId || !reminder.trim() || !date || !time) return
+    if (!studentId || !reminder.trim()) return
+    if (scheduleNextReminder && (!date || !time)) return
 
-    const nextFollowUpAt = `${date}T${time}:00`
-    const parsedDate = new Date(nextFollowUpAt)
-    if (Number.isNaN(parsedDate.getTime())) {
-      toast.error('Invalid date or time selected.')
-      return
-    }
-    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000)
-    if (parsedDate < fiveMinutesAgo) {
-      toast.error('Follow-up cannot be scheduled in the past. Please select a future date and time.')
-      return
+    let parsedDateIso: string | undefined
+    if (scheduleNextReminder) {
+      const nextFollowUpAt = `${date}T${time}:00`
+      const parsedDate = new Date(nextFollowUpAt)
+      if (Number.isNaN(parsedDate.getTime())) {
+        toast.error('Invalid date or time selected.')
+        return
+      }
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000)
+      if (parsedDate < fiveMinutesAgo) {
+        toast.error('Follow-up cannot be scheduled in the past. Please select a future date and time, or uncheck "Schedule next follow-up reminder".')
+        return
+      }
+      parsedDateIso = parsedDate.toISOString()
     }
 
     if (!isMockMode()) {
+      const combinedContent = notes.trim()
+        ? `${reminder.trim()}\n\nNotes: ${notes.trim()}`
+        : reminder.trim()
+
       createFollowUpApi.mutate(
         {
           studentId,
-          channel: channel.toUpperCase(),
+          channel: mapFollowUpChannelToApi(channel),
           direction: 'OUTBOUND',
-          content: reminder.trim(),
-          nextFollowUpAt: parsedDate.toISOString(),
+          content: combinedContent,
+          ...(parsedDateIso ? { nextFollowUpAt: parsedDateIso } : {}),
         },
         {
           onSuccess: () => {
@@ -217,7 +248,12 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
     resetForm()
   }
 
-  const canCreate = Boolean(studentId && counselorId && reminder.trim() && date && time)
+  const canCreate = Boolean(
+    studentId &&
+      counselorId &&
+      reminder.trim() &&
+      (!scheduleNextReminder || (date && time))
+  )
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!value) { onOpenChange(value); resetForm() } else onOpenChange(value) }}>
@@ -279,15 +315,28 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-muted-foreground">Date</label>
-              <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-muted-foreground">Time</label>
-              <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
-            </div>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={scheduleNextReminder}
+                onChange={(e) => setScheduleNextReminder(e.target.checked)}
+                className="size-3.5 rounded border-border accent-primary"
+              />
+              Schedule next follow-up reminder
+            </label>
+            {scheduleNextReminder && (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-muted-foreground">Date</label>
+                  <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-muted-foreground">Time</label>
+                  <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -337,8 +386,8 @@ export function FollowUpCreateDialog({ open, onOpenChange, initialStudentId }: F
           <Button variant="outline" onClick={() => { onOpenChange(false); resetForm() }}>
             Cancel
           </Button>
-          <Button onClick={handleCreate} disabled={!canCreate}>
-            <Plus className="size-4 mr-2" /> Create Follow-up
+          <Button onClick={handleCreate} disabled={!canCreate || createFollowUpApi.isPending}>
+            <Plus className="size-4 mr-2" /> {scheduleNextReminder ? 'Create Follow-up' : 'Log Follow-up'}
           </Button>
         </div>
       </DialogContent>

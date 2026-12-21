@@ -4,7 +4,6 @@ import { PageHeader } from '@/components/shared/page-header'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { formatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { useUniversitiesStore } from '@/features/universities/store'
@@ -12,6 +11,8 @@ import { toast } from 'sonner'
 import { isMockMode } from '@/lib/api-client'
 import { useCountries, useDeleteCountry } from '@/hooks/use-universities'
 import { useCountriesStore } from './store'
+import { getCountryFlag } from '@/lib/country-flags'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
 import { EmptyState } from '@/components/shared/empty-state'
 import { CountryDialog } from './components/country-dialog'
 import type { Country } from '@/types'
@@ -40,7 +41,7 @@ export default function CountriesPage() {
         id: c.id,
         name: c.name,
         code: c.code,
-        flag: c.flagUrl || '🌐',
+        flag: getCountryFlag({ code: c.code, name: c.name, flag: c.flagUrl }),
         visaDifficulty: 'moderate' as const,
         avgTuitionUsd: 15000,
         universityCount: c.universityCount ?? c._count?.universities ?? c.universities?.length ?? 0,
@@ -56,6 +57,10 @@ export default function CountriesPage() {
   const totalUniversities = isMock
     ? universities.length
     : countries.reduce((sum, c) => sum + c.universityCount, 0)
+  const uniqueCurrencyCodes = Array.from(
+    new Set(countries.map((c) => getCountryCurrency({ code: c.code, name: c.name }).code))
+  )
+  const singleCurrencyCode = uniqueCurrencyCodes.length === 1 ? uniqueCurrencyCodes[0] : null
   const avgTuition = countries.length > 0
     ? Math.round(countries.reduce((sum, c) => sum + c.avgTuitionUsd, 0) / countries.length)
     : 0
@@ -130,11 +135,25 @@ export default function CountriesPage() {
           </div>
         </Card>
         <Card className="p-4 flex items-center justify-between border-border/70 shadow-sm">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium">Avg. Tuition</p>
-            <p className="mt-1 text-2xl font-bold font-tabular">{formatCurrency(avgTuition, 'USD')}</p>
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground font-medium">
+              {singleCurrencyCode ? `Avg. Tuition (${singleCurrencyCode})` : 'Tuition Currencies'}
+            </p>
+            {singleCurrencyCode ? (
+              <p className="mt-1 text-2xl font-bold font-tabular">
+                {formatCountryTuition(avgTuition, { currency: singleCurrencyCode })}
+              </p>
+            ) : (
+              <>
+                <p className="mt-1 text-2xl font-bold font-tabular">{uniqueCurrencyCodes.length} Native</p>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  {uniqueCurrencyCodes.slice(0, 5).join(' · ')}
+                  {uniqueCurrencyCodes.length > 5 ? ` +${uniqueCurrencyCodes.length - 5}` : ''}
+                </p>
+              </>
+            )}
           </div>
-          <div className="size-10 rounded-lg bg-amber-50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+          <div className="size-10 shrink-0 rounded-lg bg-amber-50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
             <DollarSign className="size-5" />
           </div>
         </Card>
@@ -183,8 +202,12 @@ export default function CountriesPage() {
                 </div>
 
                 <div className="mb-3">
-                  <p className="text-xs text-muted-foreground mb-1">Avg. Tuition</p>
-                  <p className="font-semibold text-foreground font-tabular">{formatCurrency(country.avgTuitionUsd, 'USD')}/yr</p>
+                  <p className="text-xs text-muted-foreground mb-1">
+                    Avg. Tuition ({getCountryCurrency({ code: country.code, name: country.name }).code})
+                  </p>
+                  <p className="font-semibold text-foreground font-tabular">
+                    {formatCountryTuition(country.avgTuitionUsd, { code: country.code, name: country.name })}/yr
+                  </p>
                 </div>
 
                 <div>

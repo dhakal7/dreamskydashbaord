@@ -28,7 +28,21 @@ import { cn } from '@/lib/utils'
 
 dayjs.extend(relativeTime)
 
-type QueueFilter = 'ALL' | 'OVERDUE' | 'TODAY_FOLLOW_UP' | 'APPOINTMENT' | 'UNCONTACTED'
+type QueueFilter = 'ALL' | 'OVERDUE' | 'TODAY_FOLLOW_UP' | 'APPOINTMENT' | 'INACTIVE' | 'UNCONTACTED'
+
+export function filterActionQueueItems(items: ActionQueueItem[], filter: QueueFilter): ActionQueueItem[] {
+  return items.filter((item) => {
+    if (filter === 'ALL') return true
+    if (filter === 'OVERDUE') {
+      return item.itemType === 'OVERDUE_FOLLOW_UP' || item.itemType === 'MISSED_APPOINTMENT'
+    }
+    if (filter === 'TODAY_FOLLOW_UP') return item.itemType === 'TODAY_FOLLOW_UP'
+    if (filter === 'APPOINTMENT') return item.itemType === 'TODAY_APPOINTMENT'
+    if (filter === 'INACTIVE') return item.itemType === 'INACTIVE_ASSIGNED_LEAD'
+    if (filter === 'UNCONTACTED') return item.itemType === 'UNCONTACTED_LEAD'
+    return true
+  })
+}
 
 function buildWhatsAppUrl(phone: string): string {
   const digits = phone.replace(/\D/g, '')
@@ -49,6 +63,8 @@ function getItemBadge(item: ActionQueueItem) {
       return <Badge variant="info" className="text-[10px] px-1.5 py-0">Today's Appt</Badge>
     case 'TODAY_FOLLOW_UP':
       return <Badge variant="warning" className="text-[10px] px-1.5 py-0">Due Today</Badge>
+    case 'INACTIVE_ASSIGNED_LEAD':
+      return <Badge variant="warning" className="text-[10px] px-1.5 py-0">Inactive &gt;48h</Badge>
     case 'UNCONTACTED_LEAD':
     default:
       return <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Uncontacted Lead</Badge>
@@ -59,6 +75,7 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
   const queryClient = useQueryClient()
   const isMock = isMockMode()
   const [filter, setFilter] = useState<QueueFilter>('ALL')
+  const [showAll, setShowAll] = useState(false)
   const [followUpStudentId, setFollowUpStudentId] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useQuery<ActionQueueResponse>({
@@ -79,24 +96,15 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
   })
 
   const filteredItems = useMemo(() => {
-    const list = data?.items ?? []
-    return list.filter((item) => {
-      if (filter === 'ALL') return true
-      if (filter === 'OVERDUE') {
-        return item.itemType === 'OVERDUE_FOLLOW_UP' || item.itemType === 'MISSED_APPOINTMENT'
-      }
-      if (filter === 'TODAY_FOLLOW_UP') return item.itemType === 'TODAY_FOLLOW_UP'
-      if (filter === 'APPOINTMENT') {
-        return item.itemType === 'TODAY_APPOINTMENT' || item.itemType === 'MISSED_APPOINTMENT'
-      }
-      if (filter === 'UNCONTACTED') return item.itemType === 'UNCONTACTED_LEAD'
-      return true
-    })
+    return filterActionQueueItems(data?.items ?? [], filter)
   }, [data?.items, filter])
 
   if (isMock) return null
 
   const counts = data?.counts
+  const overdueBadgeCount = counts?.overdueTotal ?? ((counts?.overdueFollowUps ?? 0) + (counts?.missedAppointments ?? 0))
+  const inactiveCount = counts?.inactiveLeads ?? 0
+  const visibleItems = showAll ? filteredItems : filteredItems.slice(0, 12)
 
   return (
     <>
@@ -108,13 +116,13 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
                 <ListChecks className="size-4 text-primary" />
                 My Today&apos;s Action Queue
                 {counts && counts.total > 0 && (
-                  <Badge variant={counts.overdueFollowUps > 0 ? 'danger' : 'default'} className="text-[10px]">
+                  <Badge variant={overdueBadgeCount > 0 ? 'danger' : 'default'} className="text-[10px]">
                     {counts.total} pending
                   </Badge>
                 )}
               </CardTitle>
               <CardDescription>
-                Prioritized checklist of overdue follow-ups, today&apos;s calls &amp; appointments, and uncontacted leads
+                Prioritized checklist of overdue follow-ups, today&apos;s calls &amp; appointments, inactive leads, and uncontacted leads
               </CardDescription>
             </div>
 
@@ -122,9 +130,10 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
               {(
                 [
                   ['ALL', `All (${counts?.total ?? 0})`],
-                  ['OVERDUE', `Overdue (${counts?.overdueFollowUps ?? 0})`],
+                  ['OVERDUE', `Overdue (${overdueBadgeCount})`],
                   ['TODAY_FOLLOW_UP', `Follow-ups (${counts?.todaysFollowUps ?? 0})`],
                   ['APPOINTMENT', `Appointments (${counts?.todaysAppointments ?? 0})`],
+                  ['INACTIVE', `Inactive >48h (${inactiveCount})`],
                   ['UNCONTACTED', `New Leads (${counts?.uncontactedLeads ?? 0})`],
                 ] as Array<[QueueFilter, string]>
               ).map(([key, label]) => (
@@ -134,7 +143,10 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
                   size="sm"
                   variant={filter === key ? 'default' : 'outline'}
                   className="h-7 px-2.5 text-[11px]"
-                  onClick={() => setFilter(key)}
+                  onClick={() => {
+                    setFilter(key)
+                    setShowAll(false)
+                  }}
                 >
                   {label}
                 </Button>
@@ -164,8 +176,9 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-border rounded-lg border border-border">
-              {filteredItems.slice(0, 12).map((item) => {
+            <>
+              <div className="divide-y divide-border rounded-lg border border-border">
+                {visibleItems.map((item) => {
                 const waUrl = item.phone ? buildWhatsAppUrl(item.phone) : ''
                 return (
                   <div
@@ -265,7 +278,24 @@ export function TodaysActionQueuePanel({ counselorId }: { counselorId?: string }
                   </div>
                 )
               })}
-            </div>
+              </div>
+              {filteredItems.length > 12 && (
+                <div className="mt-2.5 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    Showing {visibleItems.length} of {filteredItems.length} pending items
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs text-primary"
+                    onClick={() => setShowAll((prev) => !prev)}
+                  >
+                    {showAll ? 'Show fewer' : `Show all (${filteredItems.length})`}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Download, Info, Plus, RotateCcw, Trash2, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 import { DataTable } from '@/components/shared/data-table'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -27,15 +28,33 @@ import { studentApi } from '@/api/student-api'
 import { useQueryClient } from '@tanstack/react-query'
 import { adaptApiStudentToStudent } from '@/lib/student-adapter'
 import { isMockMode } from '@/lib/api-client'
+import { isStudentIntakeMissing, mergeIntakeOptions } from './lib/intake-options'
+
+type StudentQuickFilter = 'all' | 'active' | 'enrolled' | 'docs_pending'
+
+function isStudentEnrolled(s: Student): boolean {
+  if (s.status === 'enrolled') return true
+  if (Array.isArray(s.tags) && s.tags.some((t) => ['ENROLLED', 'APPLIED', 'OFFER_RECEIVED', 'VISA_APPLIED', 'VISA_APPROVED', 'DEPARTED'].includes(t.toUpperCase()))) {
+    return true
+  }
+  return false
+}
 
 export default function StudentsPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const mockStudents = useStudentsStore((s) => s.students)
   const currentUser = useAuthStore((s) => s.currentUser)
   const isAdmin = currentUser.role === 'super_admin' || currentUser.role === 'branch_admin'
   const canAssignCounselor = currentUser.role === 'super_admin' || currentUser.role === 'branch_admin' || currentUser.role === 'front_desk'
   const mockMode = isMockMode()
   const [viewTab, setViewTab] = useState<'active' | 'trash'>('active')
+  const rawQuick = searchParams.get('quick')
+  const initialQuick: StudentQuickFilter =
+    rawQuick === 'active' || rawQuick === 'enrolled' || rawQuick === 'docs_pending'
+      ? rawQuick
+      : 'all'
+  const [quickFilter, setQuickFilter] = useState<StudentQuickFilter>(initialQuick)
 
   // Filter server-side so only ENROLLED / processing stage students are fetched for Students Page
   const listParams = useMemo(
@@ -80,7 +99,12 @@ export default function StudentsPage() {
 
   const deleteStudents = useStudentsStore((s) => s.deleteStudents)
   const assignCounselor = useStudentsStore((s) => s.assignCounselor)
-  const [filters, setFilters] = useState<StudentFilters>(defaultStudentFilters)
+  const [filters, setFilters] = useState<StudentFilters>({
+    ...defaultStudentFilters,
+    status: searchParams.get('status') || 'all',
+    country: searchParams.get('country') || 'all',
+    intake: searchParams.get('intake') || 'all',
+  })
   const [formOpen, setFormOpen] = useState(false)
   const [bulkTrashTargets, setBulkTrashTargets] = useState<Student[]>([])
   const [isBulkTrashing, setIsBulkTrashing] = useState(false)
@@ -217,37 +241,70 @@ export default function StudentsPage() {
     return mockStudents.filter((s) => ((s as any).status !== 'lead' && (s as any).currentStage !== 'LEAD') || (s as any).isClassOnly)
   }, [viewTab, trashResponse, studentResponse, classOnlyLeads, mockStudents, mockMode])
 
-  const filtered = useMemo(() => {
+  const availableIntakes = useMemo(
+    () => mergeIntakeOptions(students.map((s) => s.intendedIntake)),
+    [students]
+  )
+
+  const availableCountries = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of students) {
+      for (const c of s.preferredCountries || []) {
+        if (c && c.trim()) set.add(c.trim())
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [students])
+
+  const scopedStudentsBase = useMemo(() => {
     const q = filters.search.trim().toLowerCase()
 
-    // In real mode the API is already scoped by counselorId server-side, so we
-    // don't need an extra client-side filter — just pass all returned students
-    // through the regular visibility check (which also accepts counselors' own students).
     const scopedStudents = (!mockMode && currentUser.role === 'counselor')
       ? students
       : visibleStudents(currentUser, students, { verifiedBranchScopedApi: !mockMode })
 
     return scopedStudents.filter((s) => {
-      if (q && !`${s.name} ${s.email} ${s.phone} ${s.studentId}`.toLowerCase().includes(q)) return false
+      if (q && !`${s.name} ${s.email} ${s.phone} ${s.studentId} ${s.intendedIntake || ''}`.toLowerCase().includes(q)) return false
       if (viewTab === 'active') {
-        if (filters.status !== 'all' && s.status !== filters.status) return false
         if (filters.studentType === 'class_only' && !s.isClassOnly) return false
         if (filters.studentType === 'consultancy' && s.isClassOnly) return false
         if (filters.studentType === 'ielts' && s.leadCategory !== 'IELTS') return false
         if (filters.studentType === 'pte' && s.leadCategory !== 'PTE') return false
         if (filters.counselorId !== 'all' && s.counselorId !== filters.counselorId) return false
-        if (filters.country !== 'all' && !s.preferredCountries.includes(filters.country)) return false
+        if (filters.country !== 'all' && !s.preferredCountries.some((c: string) => c.toLowerCase() === filters.country.toLowerCase())) return false
+        if (filters.intake !== 'all') {
+          if (filters.intake === 'missing') {
+            if (!isStudentIntakeMissing(s)) return false
+          } else if ((s.intendedIntake || '').trim().toLowerCase() !== filters.intake.toLowerCase()) {
+            return false
+          }
+        }
         if (filters.level !== 'all' && s.preferredLevel !== filters.level) return false
       }
       return true
     })
-  }, [viewTab, currentUser, students, filters])
+  }, [viewTab, currentUser, students, filters.search, filters.studentType, filters.counselorId, filters.country, filters.intake, filters.level, mockMode])
 
-  const activeCount = filtered.filter((s) => s.status === 'active').length
-  const enrolledCount = filtered.filter((s) => s.status === 'enrolled').length
-  const avgDocsPct = filtered.length > 0
-    ? Math.round(filtered.reduce((sum, s) => sum + (s.documentsUploaded / s.documentsRequired) * 100, 0) / filtered.length)
+  const filtered = useMemo(() => {
+    if (viewTab !== 'active') return scopedStudentsBase
+    return scopedStudentsBase.filter((s) => {
+      if (filters.status !== 'all' && s.status !== filters.status) return false
+      if (quickFilter === 'active' && s.status !== 'active') return false
+      if (quickFilter === 'enrolled' && !isStudentEnrolled(s)) return false
+      if (quickFilter === 'docs_pending' && s.documentsUploaded >= s.documentsRequired) return false
+      return true
+    })
+  }, [viewTab, scopedStudentsBase, filters.status, quickFilter])
+
+  const activeCount = scopedStudentsBase.filter((s) => s.status === 'active').length
+  const enrolledCount = scopedStudentsBase.filter((s) => isStudentEnrolled(s)).length
+  const avgDocsPct = scopedStudentsBase.length > 0
+    ? Math.round(scopedStudentsBase.reduce((sum, s) => sum + (s.documentsUploaded / s.documentsRequired) * 100, 0) / scopedStudentsBase.length)
     : 0
+  const toggleStudentQuick = (next: StudentQuickFilter) => {
+    if (viewTab !== 'active') setViewTab('active')
+    setQuickFilter((prev) => (prev === next ? 'all' : next))
+  }
   const isCurrentTabLoading = !mockMode && (viewTab === 'trash' ? isTrashLoading : isStudentsLoading)
   const isCurrentTabError = !mockMode && (viewTab === 'trash' ? isTrashError : isStudentsError)
   const currentTabError = viewTab === 'trash' ? trashError : studentsError
@@ -312,34 +369,68 @@ export default function StudentsPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        <Card className="p-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setQuickFilter('all')
+            setFilters((prev) => ({ ...prev, status: 'all' }))
+            if (viewTab !== 'active') setViewTab('active')
+          }}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            viewTab === 'active' && quickFilter === 'all' && filters.status === 'all' &&
+              'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">{viewTab === 'trash' ? 'Total in Trash' : 'Total Students'}</p>
           <p className="mt-1 text-xl font-semibold font-tabular">
             {isCurrentTabError
               ? '—'
               : viewTab === 'trash'
-                ? (trashResponse?.pagination?.total ?? filtered.length)
-                : (studentResponse?.pagination?.total ?? filtered.length)}
+                ? (trashResponse?.pagination?.total ?? scopedStudentsBase.length)
+                : (studentResponse?.pagination?.total ?? scopedStudentsBase.length)}
           </p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStudentQuick('active')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            quickFilter === 'active' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Active</p>
           <p className="mt-1 text-xl font-semibold font-tabular">
-            {!mockMode && isStudentsError ? '—' : (studentResponse?.pagination?.total ?? activeCount)}
+            {!mockMode && isStudentsError ? '—' : activeCount}
           </p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStudentQuick('enrolled')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            quickFilter === 'enrolled' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Enrolled</p>
           <p className="mt-1 text-xl font-semibold font-tabular">
             {!mockMode && isStudentsError ? '—' : enrolledCount}
           </p>
-        </Card>
-        <Card className="p-3.5">
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleStudentQuick('docs_pending')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
+            quickFilter === 'docs_pending' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+          )}
+        >
           <p className="text-xs text-muted-foreground">Avg Docs Progress</p>
           <p className="mt-1 text-xl font-semibold font-tabular">
             {!mockMode && isStudentsError ? '—' : `${avgDocsPct}%`}
           </p>
-        </Card>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Filter incomplete docs</p>
+        </button>
       </div>
 
       {currentUser.role === 'counselor' && (
@@ -382,7 +473,12 @@ export default function StudentsPage() {
 
       <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-4">
-          <StudentFiltersBar filters={filters} onChange={setFilters} />
+          <StudentFiltersBar
+            filters={filters}
+            onChange={setFilters}
+            intakeOptions={availableIntakes}
+            countryOptions={availableCountries}
+          />
           <DataTable
             columns={viewTab === 'trash' ? trashColumns : studentColumns}
             data={filtered}

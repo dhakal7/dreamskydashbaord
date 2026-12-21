@@ -11,10 +11,13 @@ import { useSuperAdminStats } from '../hooks/use-dashboard-stats'
 import { ClassEnrollmentPanel } from '../components/class-enrollment-panel'
 import { ClassAttendanceWidget } from '../components/class-attendance-widget'
 import { AdminMonitoringPanel } from '../components/admin-monitoring-panel'
+import { PublicWebsiteVisibilityCard } from '@/features/settings/components/public-website-visibility-card'
+import { useAuthStore } from '@/store/auth-store'
 import { isMockMode } from '@/lib/api-client'
 
 export function SuperAdminDashboard() {
   const queryClient = useQueryClient()
+  const role = useAuthStore((s) => s.currentUser?.role)
   const { data: stats, isLoading, isFetching, isError, error, refetch } = useSuperAdminStats()
 
   const handleRefresh = () => {
@@ -77,6 +80,9 @@ export function SuperAdminDashboard() {
       ) : (
         <StatCards stats={displayStats ?? []} />
       )}
+
+      {/* Public Landing Page ON/OFF Control (Super Admin only) */}
+      {role === 'super_admin' && <PublicWebsiteVisibilityCard compact />}
 
       {/* CRM Monitoring Engine: Lead Metrics & Employee Overdue Tasks */}
       <AdminMonitoringPanel />

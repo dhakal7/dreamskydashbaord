@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 interface InquiryFormState {
   fullName: string
+  phone: string
   email: string
   destination: string
   notes: string
@@ -15,6 +16,7 @@ interface InquiryFormState {
 
 const initialState: InquiryFormState = {
   fullName: '',
+  phone: '',
   email: '',
   destination: '',
   notes: '',
@@ -28,23 +30,19 @@ export default function InquiryPage() {
   const submitInquiry = useSubmitInquiry()
 
   const canSubmit = useMemo(() => {
-    return form.fullName.trim() && form.email.trim() && form.destination.trim()
-  }, [form.email, form.destination, form.fullName])
+    return form.fullName.trim() && form.phone.trim() && form.destination.trim()
+  }, [form.destination, form.fullName, form.phone])
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canSubmit) return
 
-    const parts = form.fullName.trim().split(' ')
-    const firstName = parts[0] || 'Inquirer'
-    const lastName = parts.slice(1).join(' ') || 'User'
-
     submitInquiry.mutate(
       {
-        firstName,
-        lastName,
-        email: form.email,
-        interestedCountry: form.destination,
+        name: form.fullName.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim() || undefined,
+        preferredCountry: form.destination,
         message: form.notes || 'Inquiry submitted from public website.',
       },
       {
@@ -89,6 +87,12 @@ export default function InquiryPage() {
                 placeholder="Full name"
                 value={form.fullName}
                 onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))}
+              />
+              <Input
+                type="tel"
+                placeholder="Phone number"
+                value={form.phone}
+                onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
               />
               <Input
                 type="email"

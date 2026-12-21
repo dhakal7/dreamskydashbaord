@@ -98,10 +98,10 @@ export function ReferralAgentDashboard() {
         .reduce((sum, c) => sum + (c.amount || 0), 0)
 
   const stats = [
-    { label: 'Total Referrals', value: totalReferrals, icon: Users, color: '#2563EB' },
-    { label: 'Conversion Rate', value: `${conversionRate}%`, icon: TrendingUp, color: '#0891B2' },
-    { label: 'Commission Earned', value: formatCurrency(commissionEarned), icon: Wallet, color: '#16A34A' },
-    { label: 'Pending Payout', value: formatCurrency(commissionPending), icon: Wallet, color: '#D97706' },
+    { label: 'Total Referrals', value: totalReferrals, icon: Users, color: '#2563EB', to: '/referrals' },
+    { label: 'Conversion Rate', value: `${conversionRate}%`, icon: TrendingUp, color: '#0891B2', to: '/referrals' },
+    { label: 'Commission Earned', value: formatCurrency(commissionEarned), icon: Wallet, color: '#16A34A', to: '/commissions' },
+    { label: 'Pending Payout', value: formatCurrency(commissionPending), icon: Wallet, color: '#D97706', to: '/commissions' },
   ]
 
   const referralLink = `https://dreamskyeducation.com/refer/${referralCode}`

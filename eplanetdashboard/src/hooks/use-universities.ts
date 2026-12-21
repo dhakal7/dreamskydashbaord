@@ -2,9 +2,12 @@
  * use-universities.ts  — Phase F5
  */
 
+import { useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isMockMode } from '@/lib/api-client'
+import { getCountryFlag } from '@/lib/country-flags'
+import { useCountriesStore } from '@/features/countries/store'
 import { universityApi, courseApi, type UniversityListParams, type CourseListParams, type CountryListParams } from '@/api/university-api'
 
 export const universityKeys = {
@@ -25,6 +28,13 @@ export const courseKeys = {
 
 // ── Countries ─────────────────────────────────────────────────────────────────
 
+export interface CountryOption {
+  id: string
+  name: string
+  code: string
+  flag: string
+}
+
 export function useCountries(params: CountryListParams = {}) {
   return useQuery({
     queryKey: universityKeys.countryList(params),
@@ -32,6 +42,55 @@ export function useCountries(params: CountryListParams = {}) {
     enabled: !isMockMode(),
     staleTime: 5 * 60_000, // countries change rarely
   })
+}
+
+/**
+ * Single source of truth for country options across forms, filters, dropdowns, and chips.
+ * Pulls live countries from the Countries API (and falls back to the mock store in mock mode),
+ * with dynamic flag emojis derived from ISO code or name.
+ */
+export function useCountryOptions(params: CountryListParams = {}): {
+  countries: CountryOption[]
+  isLoading: boolean
+  isError: boolean
+} {
+  const mock = isMockMode()
+  const storeCountries = useCountriesStore((s) => s.countries)
+  const query = useCountries(params)
+
+  const countries = useMemo<CountryOption[]>(() => {
+    if (mock) {
+      return storeCountries
+        .filter((c) => c && c.name && c.code !== 'OTHER')
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          code: c.code,
+          flag: getCountryFlag({ code: c.code, name: c.name, flag: c.flag }),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    const raw = Array.isArray(query.data)
+      ? query.data
+      : (query.data?.countries ?? [])
+
+    return (raw as any[])
+      .filter((c) => c && c.name && c.isActive !== false)
+      .map((c) => ({
+        id: String(c.id),
+        name: String(c.name),
+        code: String(c.code || ''),
+        flag: getCountryFlag({ code: c.code, name: c.name, flag: c.flagUrl ?? c.flag }),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [mock, storeCountries, query.data])
+
+  return {
+    countries,
+    isLoading: !mock && query.isLoading,
+    isError: !mock && query.isError,
+  }
 }
 
 // ── Universities ──────────────────────────────────────────────────────────────
@@ -129,7 +188,11 @@ export function useCreateCountry() {
       if (isMockMode()) return Promise.resolve(null as never)
       return universityApi.createCountry(body)
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: universityKeys.countries() }); toast.success('Country created') },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.countries() })
+      qc.invalidateQueries({ queryKey: ['public', 'countries'] })
+      toast.success('Country created')
+    },
     onError: (err: Error) => toast.error(err.message),
   })
 }
@@ -141,7 +204,11 @@ export function useUpdateCountry() {
       if (isMockMode()) return Promise.resolve(null as never)
       return universityApi.updateCountry(id, body)
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: universityKeys.countries() }); toast.success('Country updated') },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.countries() })
+      qc.invalidateQueries({ queryKey: ['public', 'countries'] })
+      toast.success('Country updated')
+    },
     onError: (err: Error) => toast.error(err.message),
   })
 }
@@ -153,7 +220,11 @@ export function useDeleteCountry() {
       if (isMockMode()) return Promise.resolve(null as never)
       return universityApi.deleteCountry(id)
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: universityKeys.countries() }); toast.success('Country deleted') },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.countries() })
+      qc.invalidateQueries({ queryKey: ['public', 'countries'] })
+      toast.success('Country deleted')
+    },
     onError: (err: Error) => toast.error(err.message),
   })
 }

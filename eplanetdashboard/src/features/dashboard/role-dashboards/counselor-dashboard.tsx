@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
@@ -62,6 +62,8 @@ export function CounselorDashboard({
     ])
   }
 
+  const [showAllAssigned, setShowAllAssigned] = useState(false)
+
   const assignedStudents = useMemo(() => {
     const apptsByStudent = new Map<string, { datetime: string; type: string; status: string }>()
     for (const appt of apptsData?.appointments ?? []) {
@@ -77,23 +79,27 @@ export function CounselorDashboard({
     }
 
     return liveLeads
-      .filter((l) => l.stage === 'assigned' || l.stage === 'counseling')
+      .filter((l) => l.stage !== 'completed' && l.stage !== 'not_contracted' && l.stage !== 'trash')
       .map((l) => ({
         ...l,
         appointment: apptsByStudent.get(l.id) ?? null,
       }))
   }, [liveLeads, apptsData])
 
+  const visibleAssignedStudents = showAllAssigned ? assignedStudents : assignedStudents.slice(0, 10)
+
   const stats = [
-    { label: 'My Students', value: dashboard.totalStudents, icon: Users, color: '#2563EB', sub: `${dashboard.activeStudents} active` },
-    { label: 'Leads in Pipeline', value: dashboard.totalLeads, icon: TrendingUp, color: '#7C3AED' },
+    { label: 'My Students', value: dashboard.totalStudents, icon: Users, color: '#2563EB', sub: `${dashboard.activeStudents} active`, to: '/students' },
+    { label: 'Leads in Pipeline', value: dashboard.totalLeads, icon: TrendingUp, color: '#7C3AED', to: '/leads' },
     {
       label: 'Conversion Rate', value: `${dashboard.counselor?.conversionRate ?? 0}%`, icon: TrendingUp, color: '#0891B2',
       sub: `${dashboard.counselor?.studentsHandled ?? 0} handled lifetime`,
+      to: '/students?quick=enrolled',
     },
     {
       label: 'Commission Earned', value: formatCurrency(dashboard.commission.earned), icon: TrendingUp, color: '#16A34A',
       sub: `${formatCurrency(dashboard.commission.pending)} pending`,
+      to: '/commissions',
     },
   ]
 
@@ -194,38 +200,56 @@ export function CounselorDashboard({
               className="py-8"
             />
           ) : (
-            <div className="divide-y divide-border rounded-lg border border-border">
-              {assignedStudents.slice(0, 10).map((student) => (
-                <div key={student.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <Link
-                      to={`/students/${student.id}`}
-                      className="truncate text-sm font-medium text-foreground hover:underline"
-                    >
-                      {student.name}
-                    </Link>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[student.email, student.phone].filter(Boolean).join(' • ') || 'No contact details'}
-                    </p>
+            <>
+              <div className="divide-y divide-border rounded-lg border border-border">
+                {visibleAssignedStudents.map((student) => (
+                  <div key={student.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <Link
+                        to={`/students/${student.id}`}
+                        className="truncate text-sm font-medium text-foreground hover:underline"
+                      >
+                        {student.name}
+                      </Link>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {[student.email, student.phone].filter(Boolean).join(' • ') || 'No contact details'}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      {student.appointment ? (
+                        <div className="text-right">
+                          <p className="text-xs font-medium text-foreground font-tabular">
+                            {dayjs(student.appointment.datetime).format('MMM D, YYYY • h:mm A')}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">Scheduled Appointment</p>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No upcoming appointment</span>
+                      )}
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link to={`/students/${student.id}`}>Open</Link>
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    {student.appointment ? (
-                      <div className="text-right">
-                        <p className="text-xs font-medium text-foreground font-tabular">
-                          {dayjs(student.appointment.datetime).format('MMM D, YYYY • h:mm A')}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">Scheduled Appointment</p>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">No upcoming appointment</span>
-                    )}
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link to={`/students/${student.id}`}>Open</Link>
-                    </Button>
-                  </div>
+                ))}
+              </div>
+              {assignedStudents.length > 10 && (
+                <div className="mt-2.5 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    Showing {visibleAssignedStudents.length} of {assignedStudents.length} assigned leads
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs text-primary"
+                    onClick={() => setShowAllAssigned((prev) => !prev)}
+                  >
+                    {showAllAssigned ? 'Show fewer' : `Show all (${assignedStudents.length})`}
+                  </Button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -245,7 +269,11 @@ export function CounselorDashboard({
                 variant: 'slate' as const,
               }
               return (
-                <div key={stage} className="flex items-center gap-3">
+                <Link
+                  key={stage}
+                  to={`/leads?stage=${encodeURIComponent(stage)}`}
+                  className="flex items-center gap-3 rounded-md px-2 py-1 -mx-2 transition-colors hover:bg-muted/50 no-underline"
+                >
                   <span className="w-28 shrink-0 text-xs font-medium text-muted-foreground">{meta.label}</span>
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
                     <div
@@ -253,8 +281,8 @@ export function CounselorDashboard({
                       style={{ width: `${(count / maxStageCount) * 100}%` }}
                     />
                   </div>
-                  <span className="w-6 shrink-0 text-right text-xs font-medium font-tabular">{count}</span>
-                </div>
+                  <span className="w-6 shrink-0 text-right text-xs font-medium font-tabular text-foreground">{count}</span>
+                </Link>
               )
             })}
           </CardContent>
@@ -270,16 +298,20 @@ export function CounselorDashboard({
               <EmptyState icon={CalendarClock} title="All caught up" description="No pending follow-ups right now." className="py-8" />
             )}
             {dashboard.upcomingFollowUps.map((f) => (
-              <div key={f.id} className="flex items-center gap-3 rounded-lg border border-border/70 p-2.5">
+              <Link
+                key={f.id}
+                to={f.studentId ? `/students/${f.studentId}` : '/follow-ups'}
+                className="flex items-center gap-3 rounded-lg border border-border/70 p-2.5 transition-colors hover:bg-muted/40 hover:border-primary/40 no-underline"
+              >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium">{f.studentName}</p>
+                  <p className="truncate text-[13px] font-medium text-foreground">{f.studentName}</p>
                   <p className="truncate text-xs text-muted-foreground">{f.reminder}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className="text-xs font-medium font-tabular">{dayjs(f.date).format('MMM D')}</span>
+                  <span className="text-xs font-medium font-tabular text-foreground">{dayjs(f.date).format('MMM D')}</span>
                   <PriorityBadge priority={f.priority} className="text-[10px] py-0" />
                 </div>
-              </div>
+              </Link>
             ))}
           </CardContent>
         </Card>

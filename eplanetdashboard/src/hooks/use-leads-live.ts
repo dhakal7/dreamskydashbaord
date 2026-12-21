@@ -110,6 +110,7 @@ export function adaptStudentToLead(student: {
   phone: string | null
   currentStage: string
   leadStage?: string
+  intendedIntake?: string | null
   leadCategory?: LeadCategory
   isClassOnly?: boolean
   academicBackground?: Record<string, unknown> | null
@@ -176,6 +177,12 @@ export function adaptStudentToLead(student: {
     interestedCountry: resolvedCountries.join(', ') || parsedCountry,
     interestedCountries: resolvedCountries,
     interestedLevel: parsedLevel,
+    intendedIntake:
+      typeof student.intendedIntake === 'string' && student.intendedIntake.trim()
+        ? student.intendedIntake.trim()
+        : typeof bg.intendedIntake === 'string' && bg.intendedIntake.trim()
+          ? bg.intendedIntake.trim()
+          : undefined,
     priority: 'medium',
     lastContact: student.createdAt,
     nextFollowUp: new Date(Date.now() + 7 * 86400000).toISOString(),

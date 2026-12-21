@@ -20,6 +20,8 @@ export interface ApiStudent {
   currentStage: string
   leadStage?: string
   source: string | null
+  intendedIntake?: string | null
+  isIntakeMissing?: boolean
   assignedCounselorId: string | null
   referredByAgentId: string | null
   academicBackground: Record<string, unknown> | null
@@ -96,6 +98,8 @@ export interface StudentsListParams {
   createdTo?: string
   branchId?: string
   counselorId?: string
+  intendedIntake?: string
+  country?: string
   isActive?: boolean
 }
 
@@ -120,6 +124,7 @@ export interface CreateStudentBody {
   dateOfBirth?: string
   nationality?: string
   source?: string
+  intendedIntake?: string | null
   currentStage?: string
   assignedCounselorId?: string | null
   referredByAgentId?: string | null
@@ -166,6 +171,7 @@ export interface ChangePipelineBody {
   notes?: string
   reasonCode?: string
   email?: string
+  intendedIntake?: string | null
 }
 
 // ─── API functions ────────────────────────────────────────────────────────────

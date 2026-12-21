@@ -38,6 +38,76 @@ export interface ApiAttendanceRecord {
   status: string
   markedById: string | null
   notes: string | null
+  student?: { id: string; firstName: string; lastName: string; phone?: string | null; email?: string | null }
+}
+
+export interface ApiClassAttendanceSession {
+  id: string
+  date: string
+  presentCount: number
+  absentCount: number
+  lateCount: number
+  excusedCount: number
+  totalCount: number
+}
+
+export interface ApiClassAttendanceStudentStat {
+  studentId: string
+  totalSessions: number
+  presentCount: number
+  absentCount: number
+  attendancePct: number | null
+  consecutiveAbsentCount: number
+}
+
+export interface ApiClassAttendanceResponse {
+  records: ApiAttendanceRecord[]
+  sessions: ApiClassAttendanceSession[]
+  studentStats: ApiClassAttendanceStudentStat[]
+}
+
+export interface ApiDue45DayEnrollment {
+  enrollmentId: string
+  classId: string
+  className: string
+  subject: string | null
+  studentId: string
+  studentName: string
+  studentPhone: string | null
+  enrolledAt: string
+  extendedUntil: string | null
+  effectiveEndDate: string
+  courseDurationDays: number
+  daysElapsed: number
+  reminder45DaySentAt: string | null
+}
+
+export interface ApiConsecutiveAbsenceAlert {
+  enrollmentId: string
+  classId: string
+  className: string
+  subject: string | null
+  studentId: string
+  studentName: string
+  studentPhone: string | null
+  enrolledAt: string
+  consecutiveAbsentCount: number
+  alertedAt: string | null
+}
+
+export interface ApiFrontDeskClassAlertsResponse {
+  due45DayEnrollments: ApiDue45DayEnrollment[]
+  consecutiveAbsenceAlerts: ApiConsecutiveAbsenceAlert[]
+  summary: {
+    due45DayCount: number
+    consecutiveAbsenceCount: number
+    totalAlerts: number
+  }
+}
+
+export interface ExtendEnrollmentBody {
+  extendDays?: number
+  extendedUntil?: string
 }
 
 export interface ApiClassContent {
@@ -106,6 +176,15 @@ export const classApi = {
   },
   markAttendance(classId: string, body: AttendanceBody): Promise<ApiAttendanceRecord[]> {
     return api.post(`/classes/${classId}/attendance`, body)
+  },
+  getAttendance(classId: string, params?: { from?: string; to?: string }): Promise<ApiClassAttendanceResponse> {
+    return api.get(`/classes/${classId}/attendance`, { params })
+  },
+  getFrontDeskAlerts(params?: { forceScan?: boolean }): Promise<ApiFrontDeskClassAlertsResponse> {
+    return api.get('/classes/front-desk-alerts', { params })
+  },
+  extendEnrollment(enrollmentId: string, body: ExtendEnrollmentBody): Promise<ApiEnrollment> {
+    return api.patch(`/classes/enrollments/${enrollmentId}/extend`, body)
   },
   listContent(classId: string): Promise<ApiClassContent[]> {
     return api.get(`/classes/${classId}/content`)

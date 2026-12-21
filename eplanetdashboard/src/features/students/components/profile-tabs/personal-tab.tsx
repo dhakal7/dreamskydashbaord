@@ -12,9 +12,14 @@ import { isMockMode } from '@/lib/api-client'
 import { useStudentsStore } from '../../store'
 import { useUpdateStudent } from '@/hooks/use-students'
 import { usePartnerConsultancies, useCreateOrFindPartnerConsultancy } from '@/hooks/use-partner-consultancies'
+import { useAuthStore } from '@/store/auth-store'
+import { hasPermission } from '@/lib/rbac'
+import { EditPersonalDialog } from '../section-edit-dialogs'
 import type { Student } from '@/types'
 
 export function PersonalTab({ student }: { student: Student }) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const canManage = hasPermission(currentUser?.role ?? 'student', 'students.manage')
   const { updateStudent, addPartnerConsultancy } = useStudentsStore()
   const updateStudentLive = useUpdateStudent()
   const createOrFindPartner = useCreateOrFindPartnerConsultancy()
@@ -25,6 +30,7 @@ export function PersonalTab({ student }: { student: Student }) {
   const partnerConsultancies = isMockMode() ? mockPartners : livePartners
 
   const [isEditingProcessing, setIsEditingProcessing] = useState(false)
+  const [editPersonalOpen, setEditPersonalOpen] = useState(false)
   const [processingType, setProcessingType] = useState<'self' | 'partner_consultancy'>(
     student.processingType || 'self'
   )
@@ -151,6 +157,19 @@ export function PersonalTab({ student }: { student: Student }) {
       </Card>
 
       <Card className="p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h4 className="text-sm font-semibold text-foreground">Personal Details</h4>
+          {canManage && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => setEditPersonalOpen(true)}
+            >
+              <Edit2 className="size-3.5" /> Edit Personal
+            </Button>
+          )}
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {fields.map((f) => (
             <div key={f.label}>
@@ -160,6 +179,12 @@ export function PersonalTab({ student }: { student: Student }) {
           ))}
         </div>
       </Card>
+
+      <EditPersonalDialog
+        open={editPersonalOpen}
+        onOpenChange={setEditPersonalOpen}
+        student={student}
+      />
 
       {student.tags.length > 0 && (
         <Card className="p-5">

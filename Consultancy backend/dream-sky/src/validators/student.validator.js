@@ -9,17 +9,56 @@ const VALID_SOURCES = [
     "WALK_IN", "WEBSITE", "PHONE", "SOCIAL_MEDIA", "EDUCATION_FAIR", "REFERRAL", "OTHER",
 ];
 
-const validateCreateStudent = ({ firstName, lastName, email }) => {
+const POST_LEAD_STAGES = [
+    "ENROLLED", "APPLIED", "OFFER_RECEIVED", "VISA_APPLIED", "VISA_APPROVED", "DEPARTED",
+];
+
+const isClassOnlyPayload = (body = {}) => {
+    const bg = body.academicBackground && typeof body.academicBackground === "object"
+        ? body.academicBackground
+        : {};
+    const categoryCandidates = [body.leadCategory, bg.leadCategory, bg.testPrepCourse, bg.course];
+    const isTestPrep = categoryCandidates.some(
+        (v) => typeof v === "string" && ["IELTS", "PTE"].includes(v.trim().toUpperCase())
+    );
+    return Boolean(
+        body.isClassOnly ||
+        bg.isClassOnly ||
+        bg.serviceType === "CLASS_ONLY" ||
+        bg.enrollmentType === "CLASS_ONLY" ||
+        bg.type === "CLASS_ONLY" ||
+        isTestPrep
+    );
+};
+
+const validateCreateStudent = (body = {}) => {
+    const { firstName, email, currentStage, stage, intendedIntake, academicBackground } = body;
     const errors = [];
     if (!firstName?.trim()) errors.push("First name is required.");
     if (email && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
         errors.push("Email format is invalid.");
+    if (intendedIntake !== undefined && intendedIntake !== null && typeof intendedIntake !== "string") {
+        errors.push("Intended intake must be a string.");
+    }
+    const effectiveStage = String(currentStage || stage || "LEAD").toUpperCase();
+    const resolvedIntake =
+        (typeof intendedIntake === "string" && intendedIntake.trim()) ||
+        (academicBackground && typeof academicBackground === "object" && typeof academicBackground.intendedIntake === "string" && academicBackground.intendedIntake.trim()) ||
+        "";
+    if (POST_LEAD_STAGES.includes(effectiveStage) && !isClassOnlyPayload(body) && !resolvedIntake) {
+        throw AppError.badRequest(
+            "Intended intake is required when creating a new consultancy student.",
+            "MISSING_INTENDED_INTAKE"
+        );
+    }
     if (errors.length) throw AppError.badRequest(errors.join(" "), "VALIDATION_ERROR");
 };
 
-const validateUpdateStudent = (body) => {
+const validateUpdateStudent = (body = {}) => {
     if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()))
         throw AppError.badRequest("Email format is invalid.", "VALIDATION_ERROR");
+    if (body.intendedIntake !== undefined && body.intendedIntake !== null && typeof body.intendedIntake !== "string")
+        throw AppError.badRequest("Intended intake must be a string.", "VALIDATION_ERROR");
 };
 
 const VALID_LEAD_STAGES = ["NEW", "FOLLOW_UP", "ASSIGNED", "COUNSELLING", "INTERESTED", "NOT_CONTRACTED"];
@@ -141,6 +180,7 @@ module.exports = {
     validateBranchTransfer,
     validateCounselorAssignmentBody,
     validateAssignmentAppointment,
+    isClassOnlyPayload,
     VALID_STAGES,
     VALID_LEAD_STAGES,
     VALID_SOURCES,

@@ -94,6 +94,13 @@ function sanitizeBranchScopedClassRelations(clazz, authorizedBranchId) {
       }));
   }
 
+  if (Array.isArray(sanitized.attendanceRecords) && Array.isArray(sanitized.enrollments)) {
+    const allowedStudentIds = new Set(sanitized.enrollments.map((en) => en.studentId).filter(Boolean));
+    sanitized.attendanceRecords = sanitized.attendanceRecords.filter(
+      (rec) => rec && (!rec.studentId || allowedStudentIds.has(rec.studentId))
+    );
+  }
+
   if (sanitized.teacher && typeof sanitized.teacher === "object") {
     const teacherBranchId = sanitized.teacher.branchId;
     if (teacherBranchId !== undefined && teacherBranchId !== null) {
@@ -159,6 +166,11 @@ async function checkClassAccess(classId, user) {
           },
         },
         orderBy: { enrolledAt: 'desc' },
+      },
+      attendanceRecords: {
+        select: { id: true, studentId: true, date: true, status: true },
+        orderBy: { date: 'desc' },
+        take: 500,
       },
     },
   });
@@ -321,6 +333,11 @@ async function listClasses(user) {
         include: {
           student: { select: ENROLLED_STUDENT_SELECT },
         },
+      },
+      attendanceRecords: {
+        select: { id: true, studentId: true, date: true, status: true },
+        orderBy: { date: "desc" },
+        take: 500,
       },
     },
     orderBy: { name: "asc" },
@@ -687,6 +704,256 @@ async function unenrollStudent(classId, studentId, currentUser = null) {
   return { unenrolled: true, classId, studentId };
 }
 
+const CONSECUTIVE_ABSENCE_THRESHOLD = 4;
+
+/**
+ * Counts leading consecutive ABSENT class sessions from attendance records
+ * sorted newest-first (`date DESC`). Stops at the first PRESENT, LATE, or EXCUSED
+ * record, ignoring raw calendar gaps (weekends/holidays).
+ */
+function computeConsecutiveAbsences(recordsDesc = []) {
+  if (!Array.isArray(recordsDesc) || recordsDesc.length === 0) return 0;
+  let streak = 0;
+  for (const rec of recordsDesc) {
+    if (!rec) continue;
+    const status = String(rec.status || "").toUpperCase();
+    if (status === "ABSENT") {
+      streak += 1;
+    } else if (status === "PRESENT" || status === "LATE" || status === "EXCUSED") {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
+ * Evaluates consecutive absences per student after attendance is saved.
+ * Sends a deduplicated Front Desk IN_APP notification once a student reaches
+ * 4+ consecutive absent class sessions, and resets the alert gate once they attend.
+ */
+async function evaluateConsecutiveAbsenceAlerts(classId, studentIds, clazz, options = {}) {
+  const db = options.prismaClient || prisma;
+  if (!Array.isArray(studentIds) || studentIds.length === 0) return [];
+  if (typeof db.attendanceRecord?.findMany !== "function") return [];
+
+  const alertsTriggered = [];
+  const branchId = clazz?.branchId || null;
+
+  let recipients = [];
+  let recipientsLoaded = false;
+
+  async function resolveFrontDeskRecipients() {
+    if (recipientsLoaded) return recipients;
+    recipientsLoaded = true;
+    if (typeof db.user?.findMany !== "function") return [];
+    const fdWhere = {
+      role: "FRONT_DESK",
+      status: "ACTIVE",
+      ...(branchId ? { branchId } : {}),
+    };
+    let found = await db.user.findMany({
+      where: fdWhere,
+      select: { id: true, role: true, branchId: true },
+    });
+    if (!Array.isArray(found) || found.length === 0) {
+      found = await db.user.findMany({
+        where: { role: "SUPER_ADMIN", status: "ACTIVE" },
+        select: { id: true, role: true, branchId: true },
+      });
+    }
+    recipients = Array.isArray(found) ? found : [];
+    return recipients;
+  }
+
+  for (const studentId of studentIds) {
+    try {
+      const recentRecords = await db.attendanceRecord.findMany({
+        where: { classId, studentId },
+        orderBy: { date: "desc" },
+        take: 30,
+      });
+
+      const streak = computeConsecutiveAbsences(recentRecords);
+
+      const enrollment =
+        typeof db.enrollment?.findUnique === "function"
+          ? await db.enrollment.findUnique({
+              where: { classId_studentId: { classId, studentId } },
+              include: {
+                student: { select: { id: true, firstName: true, lastName: true, phone: true } },
+              },
+            })
+          : null;
+
+      if (!enrollment) continue;
+
+      if (streak < CONSECUTIVE_ABSENCE_THRESHOLD) {
+        if (
+          typeof db.enrollment?.update === "function" &&
+          (enrollment.lastConsecutiveAbsentCount !== streak || enrollment.consecutiveAbsenceAlertedAt !== null)
+        ) {
+          await db.enrollment.update({
+            where: { id: enrollment.id },
+            data: {
+              lastConsecutiveAbsentCount: streak,
+              consecutiveAbsenceAlertedAt: null,
+            },
+          });
+        }
+        continue;
+      }
+
+      if (!enrollment.consecutiveAbsenceAlertedAt) {
+        const studentName = enrollment.student
+          ? `${enrollment.student.firstName || ""} ${enrollment.student.lastName || ""}`.trim() || "Student"
+          : "Student";
+        const studentPhone = enrollment.student?.phone || null;
+        const className = clazz?.name || "Class";
+        const now = new Date();
+
+        const targetUsers = await resolveFrontDeskRecipients();
+        if (typeof db.notification?.create === "function") {
+          for (const recipient of targetUsers) {
+            await db.notification.create({
+              data: {
+                channel: "IN_APP",
+                recipientUserId: recipient.id,
+                subject: "Attendance Alert: Please follow up",
+                body: `${studentName} has been absent for ${streak} consecutive class sessions in ${className}. Please follow up.`,
+                status: "SENT",
+                sentAt: now,
+                payload: {
+                  category: "CONSECUTIVE_ABSENCE_ALERT",
+                  classId,
+                  className,
+                  studentId,
+                  studentName,
+                  studentPhone,
+                  enrollmentId: enrollment.id,
+                  consecutiveAbsentCount: streak,
+                  action: "FOLLOW_UP",
+                },
+              },
+            });
+          }
+        }
+
+        if (typeof db.enrollment?.update === "function") {
+          await db.enrollment.update({
+            where: { id: enrollment.id },
+            data: {
+              lastConsecutiveAbsentCount: streak,
+              consecutiveAbsenceAlertedAt: now,
+            },
+          });
+        }
+
+        alertsTriggered.push({
+          studentId,
+          studentName,
+          classId,
+          className,
+          enrollmentId: enrollment.id,
+          consecutiveAbsentCount: streak,
+          notifiedUserCount: targetUsers.length,
+        });
+      } else if (
+        typeof db.enrollment?.update === "function" &&
+        enrollment.lastConsecutiveAbsentCount !== streak
+      ) {
+        // Strict deduplication: update streak count without sending another alert
+        await db.enrollment.update({
+          where: { id: enrollment.id },
+          data: { lastConsecutiveAbsentCount: streak },
+        });
+      }
+    } catch (_) {
+      // Never fail attendance saving because of alert evaluation errors
+    }
+  }
+
+  return alertsTriggered;
+}
+
+/**
+ * Get live attendance records, grouped session summaries, and per-student stats for a class.
+ */
+async function getClassAttendance(classId, query = {}, currentUser) {
+  const access = await checkClassAccess(classId, currentUser);
+  if (access.error) return access;
+
+  const where = { classId };
+  if (query.from || query.to) {
+    where.date = {};
+    if (query.from) where.date.gte = normalizeToUtcMidnight(query.from);
+    if (query.to) where.date.lte = normalizeToUtcMidnight(query.to);
+  }
+
+  const rawRecords = await prisma.attendanceRecord.findMany({
+    where,
+    include: { student: { select: ENROLLED_STUDENT_SELECT } },
+    orderBy: { date: "desc" },
+    take: 1000,
+  });
+
+  // For STUDENT role, restrict returned records to their own attendance
+  const actorStudentId = currentUser.studentId || currentUser.id;
+  const records =
+    currentUser.role === "STUDENT"
+      ? (rawRecords || []).filter((r) => r.studentId === actorStudentId)
+      : rawRecords || [];
+
+  const sessionsMap = new Map();
+  const byStudent = new Map();
+
+  for (const r of records) {
+    if (!r) continue;
+    const dateKey = r.date ? new Date(r.date).toISOString().slice(0, 10) : "unknown";
+    if (!sessionsMap.has(dateKey)) {
+      sessionsMap.set(dateKey, {
+        id: `${classId}_${dateKey}`,
+        date: dateKey,
+        presentCount: 0,
+        absentCount: 0,
+        lateCount: 0,
+        excusedCount: 0,
+        totalCount: 0,
+      });
+    }
+    const sess = sessionsMap.get(dateKey);
+    sess.totalCount += 1;
+    const st = String(r.status || "").toUpperCase();
+    if (st === "PRESENT") sess.presentCount += 1;
+    else if (st === "ABSENT") sess.absentCount += 1;
+    else if (st === "LATE") sess.lateCount += 1;
+    else if (st === "EXCUSED") sess.excusedCount += 1;
+
+    if (!byStudent.has(r.studentId)) byStudent.set(r.studentId, []);
+    byStudent.get(r.studentId).push(r);
+  }
+
+  const sessions = Array.from(sessionsMap.values()).sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  const studentStats = Array.from(byStudent.entries()).map(([studentId, stuRecords]) => {
+    const sortedDesc = [...stuRecords].sort((a, b) => new Date(b.date) - new Date(a.date));
+    const totalSessions = sortedDesc.length;
+    const presentCount = sortedDesc.filter((r) => r.status === "PRESENT" || r.status === "LATE").length;
+    const absentCount = sortedDesc.filter((r) => r.status === "ABSENT").length;
+    const attendancePct = totalSessions > 0 ? Math.round((presentCount / totalSessions) * 100) : null;
+    const consecutiveAbsentCount = computeConsecutiveAbsences(sortedDesc);
+    return {
+      studentId,
+      totalSessions,
+      presentCount,
+      absentCount,
+      attendancePct,
+      consecutiveAbsentCount,
+    };
+  });
+
+  return { records, sessions, studentStats };
+}
+
 /**
  * Mark daily attendance
  */
@@ -695,8 +962,11 @@ async function markAttendance(classId, dateStr, records, currentUser) {
   if (access.error) return access;
 
   // Policy C: Attendance submissions must validate student enrollment in the target class
-  if (Array.isArray(records) && records.length > 0) {
-    const studentIds = [...new Set(records.map((r) => r.studentId).filter(Boolean))];
+  const studentIds = Array.isArray(records)
+    ? [...new Set(records.map((r) => r.studentId).filter(Boolean))]
+    : [];
+
+  if (studentIds.length > 0) {
     const enrolledCount = await prisma.enrollment.count({
       where: {
         classId,
@@ -740,7 +1010,14 @@ async function markAttendance(classId, dateStr, records, currentUser) {
     )
   );
 
-  return { results };
+  // Best-effort 4+ consecutive absence Front Desk alert evaluation
+  const alertsTriggered = await evaluateConsecutiveAbsenceAlerts(
+    classId,
+    studentIds,
+    access.clazz
+  );
+
+  return { results, alertsTriggered };
 }
 
 /**
@@ -945,6 +1222,9 @@ module.exports = {
   enrollStudent,
   unenrollStudent,
   markAttendance,
+  getClassAttendance,
+  computeConsecutiveAbsences,
+  evaluateConsecutiveAbsenceAlerts,
   createClassContent,
   listClassContent,
   updateClassContent,

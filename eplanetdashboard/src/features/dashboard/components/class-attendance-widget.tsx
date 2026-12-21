@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { PersonAvatar } from '@/components/ui/avatar'
 import { isMockMode } from '@/lib/api-client'
 import { useClasses } from '@/hooks/use-classes'
+import { computeConsecutiveAbsences } from './class-alerts-helpers'
 import { classes, enrollments as mockEnrollments } from '@/mock'
 import type { ClassSession, Enrollment } from '@/types'
 
@@ -30,6 +31,10 @@ export function ClassAttendanceWidget() {
           const attendancePct = studentRecords.length > 0
             ? Math.round((presentCount / studentRecords.length) * 100)
             : (typeof e.attendancePct === 'number' ? e.attendancePct : null)
+          const consecutiveAbsentCount = Math.max(
+            computeConsecutiveAbsences(studentRecords),
+            typeof e.lastConsecutiveAbsentCount === 'number' ? e.lastConsecutiveAbsentCount : 0
+          )
 
           return {
             id: e.id,
@@ -38,6 +43,7 @@ export function ClassAttendanceWidget() {
             studentName: e.student ? `${e.student.firstName || ''} ${e.student.lastName || ''}`.trim() || 'Student' : 'Student',
             enrolledAt: e.enrolledAt ? String(e.enrolledAt).slice(0, 10) : 'Enrolled',
             attendancePct,
+            consecutiveAbsentCount,
           }
         })
 
@@ -214,7 +220,7 @@ export function ClassAttendanceWidget() {
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
+                        <div className="flex flex-col items-end gap-1 shrink-0">
                           <Badge
                             className={`text-[10px] py-0 font-tabular font-semibold ${
                               pct === null
@@ -228,6 +234,11 @@ export function ClassAttendanceWidget() {
                           >
                             {pct !== null ? `${pct}% Att.` : 'No log'}
                           </Badge>
+                          {typeof enr.consecutiveAbsentCount === 'number' && enr.consecutiveAbsentCount >= 4 && (
+                            <Badge className="bg-rose-600 text-white text-[9px] py-0 px-1.5 leading-4">
+                              {enr.consecutiveAbsentCount} abs
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     )

@@ -59,59 +59,32 @@ export function AdminMonitoringPanel() {
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-          <Card className="p-3 border-l-4 border-l-slate-400 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">New Leads</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-foreground">{counts?.newLeads ?? '—'}</p>
-            <span className="text-[10px] text-muted-foreground">Unassigned</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-amber-500 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">FD Follow-ups</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-amber-600 dark:text-amber-400">
-              {counts?.frontDeskFollowUps ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">Front Desk</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-blue-500 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">Assigned Leads</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-blue-600 dark:text-blue-400">
-              {counts?.assignedLeads ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">With Counselor</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-purple-500 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">Counselor Follow-up</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-purple-600 dark:text-purple-400">
-              {counts?.counselorFollowUps ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">In Progress</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-emerald-500 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">Interested</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-emerald-600 dark:text-emerald-400">
-              {counts?.interestedLeads ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">Ready to Enroll</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-stone-400 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">Not Contracted</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-stone-600 dark:text-stone-400">
-              {counts?.notContracted ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">Front Desk Archive</span>
-          </Card>
-
-          <Card className="p-3 border-l-4 border-l-rose-500 bg-card shadow-sm">
-            <p className="text-[11px] text-muted-foreground font-medium">Trash Archive</p>
-            <p className="mt-1 text-lg font-bold font-tabular text-rose-600 dark:text-rose-400">
-              {counts?.trash ?? '—'}
-            </p>
-            <span className="text-[10px] text-muted-foreground">Soft-deleted</span>
-          </Card>
+          {[
+            { label: 'New Leads', value: counts?.newLeads, sub: 'Unassigned', border: 'border-l-slate-400', textClass: 'text-foreground', href: '/leads?stage=new' },
+            { label: 'FD Follow-ups', value: counts?.frontDeskFollowUps, sub: 'Front Desk', border: 'border-l-amber-500', textClass: 'text-amber-600 dark:text-amber-400', href: '/leads?stage=follow_up' },
+            { label: 'Assigned Leads', value: counts?.assignedLeads, sub: 'With Counselor', border: 'border-l-blue-500', textClass: 'text-blue-600 dark:text-blue-400', href: '/leads?stage=assigned' },
+            { label: 'Counselor Follow-up', value: counts?.counselorFollowUps, sub: 'In Progress', border: 'border-l-purple-500', textClass: 'text-purple-600 dark:text-purple-400', href: '/leads?stage=counseling' },
+            { label: 'Interested', value: counts?.interestedLeads, sub: 'Ready to Enroll', border: 'border-l-emerald-500', textClass: 'text-emerald-600 dark:text-emerald-400', href: '/leads?stage=interested' },
+            { label: 'Not Contracted', value: counts?.notContracted, sub: 'Front Desk Archive', border: 'border-l-stone-400', textClass: 'text-stone-600 dark:text-stone-400', href: '/leads?stage=not_contracted' },
+            { label: 'Trash Archive', value: counts?.trash, sub: 'Soft-deleted', border: 'border-l-rose-500', textClass: 'text-rose-600 dark:text-rose-400', href: '/leads?view=trash' },
+          ].map((card) => (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => navigate(card.href)}
+              className={cn(
+                'rounded-xl border border-border bg-card p-3 border-l-4 shadow-sm text-left transition-all duration-200',
+                'hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 cursor-pointer',
+                card.border
+              )}
+            >
+              <p className="text-[11px] text-muted-foreground font-medium">{card.label}</p>
+              <p className={cn('mt-1 text-lg font-bold font-tabular', card.textClass)}>
+                {card.value ?? '—'}
+              </p>
+              <span className="text-[10px] text-muted-foreground">{card.sub}</span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -184,8 +157,33 @@ export function AdminMonitoringPanel() {
               </p>
             </div>
           ) : (
-            filteredTasks.slice(0, 10).map((task) => (
-              <div key={task.id} className="flex items-center justify-between py-2.5 hover:bg-secondary/30 px-2 rounded-md transition-colors">
+            filteredTasks.slice(0, 10).map((task) => {
+              const targetPath = task.classId
+                ? `/classes/${task.classId}`
+                : task.studentId
+                  ? `/students/${task.studentId}`
+                  : null
+              return (
+              <div
+                key={task.id}
+                role={targetPath ? 'button' : undefined}
+                tabIndex={targetPath ? 0 : undefined}
+                onClick={targetPath ? () => navigate(targetPath) : undefined}
+                onKeyDown={
+                  targetPath
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          navigate(targetPath)
+                        }
+                      }
+                    : undefined
+                }
+                className={cn(
+                  'flex items-center justify-between py-2.5 hover:bg-secondary/30 px-2 rounded-md transition-colors',
+                  targetPath && 'cursor-pointer'
+                )}
+              >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <div
                     className={cn(
@@ -221,7 +219,8 @@ export function AdminMonitoringPanel() {
                   </span>
                 </div>
               </div>
-            ))
+              )
+            })
           )}
         </div>
 

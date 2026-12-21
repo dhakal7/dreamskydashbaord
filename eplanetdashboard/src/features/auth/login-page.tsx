@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAuthStore, demoPassword } from '@/store/auth-store'
 import { dashboardPaths } from '@/lib/rbac'
+import { isPublicWebsitePath } from '@/components/auth/public-website-gate'
 import { demoUsers } from '@/mock/current-user'
 import { consumeSessionExpiredNotice, isMockMode, tokenStore } from '@/lib/api-client'
 
@@ -53,7 +54,8 @@ export default function LoginPage() {
     }
     const role = useAuthStore.getState().currentUser.role
     const from = (location.state as { from?: string } | null)?.from
-    navigate(from ?? dashboardPaths[role], { replace: true })
+    const safeTarget = from && !isPublicWebsitePath(from) ? from : dashboardPaths[role]
+    navigate(safeTarget, { replace: true })
     toast.success('Welcome back')
   }
 

@@ -16,10 +16,11 @@ import {
 } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
-import { countries } from '@/mock'
+import { useCountryOptions } from '@/hooks/use-universities'
 import { isMockMode } from '@/lib/api-client'
 import { useStudentsStore } from '../store'
 import { useCreateStudent, useUpdateStudent } from '@/hooks/use-students'
+import { INTENDED_INTAKE_OPTIONS } from '../lib/intake-options'
 import type { Student } from '@/types'
 
 // ── Zod schema ──────────────────────────────────────────────────────────────
@@ -74,6 +75,7 @@ const formSchema = z.object({
   // Step 4: Study Preferences
   preferredCountries: z.array(z.string()).optional(),
   preferredLevel: z.enum(['foundation', 'diploma', 'bachelor', 'master', 'phd']).optional(),
+  intendedIntake: z.string().optional().or(z.literal('')),
   budgetUsd: optionalNumber,
   // Step 5: Parents
   parents: z.array(parentSchema).optional(),
@@ -89,9 +91,9 @@ const steps = [
   { title: 'Parents', description: 'Guardians info' },
 ]
 
-// Fields to validate per step — only name and phone are compulsory
+// Fields to validate per step — name, phone, and intended intake (for new consultancy students) are required
 const stepFields: (keyof FormData)[][] = [
-  ['name', 'phone'],
+  ['name', 'phone', 'intendedIntake'],
   [],
   [],
   [],
@@ -108,6 +110,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
   const [currentStep, setCurrentStep] = useState(0)
   const navigate = useNavigate()
   const isEdit = Boolean(student)
+  const { countries } = useCountryOptions()
 
   const { addStudent, updateStudent } = useStudentsStore()
   const createStudent = useCreateStudent()
@@ -122,7 +125,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
       academics: [],
       englishTestType: 'None', overallScore: undefined, listening: undefined,
       reading: undefined, writing: undefined, speaking: undefined, testDate: '',
-      preferredCountries: [], preferredLevel: 'bachelor', budgetUsd: 15000,
+      preferredCountries: [], preferredLevel: 'bachelor', intendedIntake: '', budgetUsd: 15000,
       parents: [],
     },
     mode: 'onTouched',
@@ -160,6 +163,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
           testDate: student.englishTest?.testDate ? (student.englishTest.testDate.includes('T') ? student.englishTest.testDate.split('T')[0] : student.englishTest.testDate) : '',
           preferredCountries: student.preferredCountries || [],
           preferredLevel: student.preferredLevel || 'bachelor',
+          intendedIntake: student.intendedIntake || '',
           budgetUsd: student.budgetUsd ?? 15000,
           parents: student.parents && student.parents.length > 0
             ? student.parents.map((p) => ({
@@ -179,7 +183,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
           academics: [],
           englishTestType: 'None', overallScore: undefined, listening: undefined,
           reading: undefined, writing: undefined, speaking: undefined, testDate: '',
-          preferredCountries: [], preferredLevel: 'bachelor', budgetUsd: 15000,
+          preferredCountries: [], preferredLevel: 'bachelor', intendedIntake: '', budgetUsd: 15000,
           parents: [],
         })
       }
@@ -199,7 +203,15 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
   async function handleNext() {
     const fields = stepFields[currentStep]
     const valid = await form.trigger(fields as any)
-    if (valid) setCurrentStep((s) => Math.min(s + 1, steps.length - 1))
+    if (!valid) return
+    if (currentStep === 0 && !isEdit && !(form.getValues('intendedIntake') || '').trim()) {
+      form.setError('intendedIntake', {
+        type: 'manual',
+        message: 'Intended intake is required when creating a new student.',
+      })
+      return
+    }
+    setCurrentStep((s) => Math.min(s + 1, steps.length - 1))
   }
 
   function handleBack() {
@@ -210,6 +222,16 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
     const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)]
     const validAcademics = (data.academics || []).filter((a) => a.level || a.institution)
     const validParents = (data.parents || []).filter((p) => p.name || p.phone)
+
+    const normalizedIntake = (data.intendedIntake || '').trim()
+    if (!isEdit && !normalizedIntake) {
+      form.setError('intendedIntake', {
+        type: 'manual',
+        message: 'Intended intake is required when creating a new student.',
+      })
+      setCurrentStep(0)
+      return
+    }
 
     // ── EDIT MODE ──
     if (isEdit && student) {
@@ -225,6 +247,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
           address: data.address || '',
           preferredCountries: data.preferredCountries || [],
           preferredLevel: data.preferredLevel || 'bachelor',
+          intendedIntake: normalizedIntake || undefined,
           budgetUsd: data.budgetUsd || 0,
           englishTest: {
             type: data.englishTestType || 'None',
@@ -259,11 +282,13 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
           phone: data.phone?.trim() || undefined,
           nationality: data.nationality || undefined,
           dateOfBirth: data.dob || undefined,
+          intendedIntake: normalizedIntake || undefined,
           notes: notesPayload,
           academicBackground: {
             records: validAcademics,
             preferredLevel: data.preferredLevel,
             preferredCountries: data.preferredCountries,
+            intendedIntake: normalizedIntake || undefined,
             budgetUsd: data.budgetUsd,
             gender: data.gender,
             address: data.address,
@@ -308,6 +333,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
         counselorName: 'Sristi Baral',
         preferredCountries: data.preferredCountries || [],
         preferredLevel: data.preferredLevel || 'bachelor',
+        intendedIntake: normalizedIntake,
         budgetUsd: data.budgetUsd || 0,
         englishTest: {
           type: data.englishTestType || 'None',
@@ -343,6 +369,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
       phone: data.phone?.trim() || undefined,
       nationality: data.nationality || undefined,
       dateOfBirth: data.dob || undefined,
+      intendedIntake: normalizedIntake,
       currentStage: 'ENROLLED',
       // Always SELF on creation — counselor sets B2B from the student profile later
       processingType: 'SELF',
@@ -350,6 +377,7 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
         records: validAcademics,
         preferredLevel: data.preferredLevel,
         preferredCountries: data.preferredCountries,
+        intendedIntake: normalizedIntake,
         budgetUsd: data.budgetUsd,
         gender: data.gender,
         address: data.address,
@@ -436,13 +464,34 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
           {currentStep === 0 && (
             <div className="space-y-3">
               <h3 className="text-sm font-semibold flex items-center gap-2"><User className="size-4" /> Personal Information</h3>
-              <p className="text-xs text-muted-foreground">Only Name and Phone are required for quick admission. Other fields can be filled later.</p>
+              <p className="text-xs text-muted-foreground">Name, Phone, and Intended Intake are required for new consultancy students. Other fields can be filled later.</p>
               <div className="grid grid-cols-2 gap-3">
                 <FieldWrap label="Full Name *" error={errors.name?.message}>
                   <Input {...form.register('name')} placeholder="e.g. Aarav Shrestha" />
                 </FieldWrap>
                 <FieldWrap label="Phone *" error={errors.phone?.message}>
                   <Input {...form.register('phone')} placeholder="98XXXXXXXX" />
+                </FieldWrap>
+                <FieldWrap label={isEdit ? 'Intended Intake' : 'Intended Intake *'} error={errors.intendedIntake?.message}>
+                  <Controller control={form.control} name="intendedIntake" render={({ field }) => (
+                    <Select
+                      value={field.value || ''}
+                      onValueChange={(val) => {
+                        field.onChange(val)
+                        form.clearErrors('intendedIntake')
+                      }}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select intake (e.g. Sep/Oct 2026)" /></SelectTrigger>
+                      <SelectContent>
+                        {INTENDED_INTAKE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                        ))}
+                        {field.value && !INTENDED_INTAKE_OPTIONS.includes(field.value) && (
+                          <SelectItem value={field.value}>{field.value}</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  )} />
                 </FieldWrap>
                 <FieldWrap label="Email (optional)" error={errors.email?.message}>
                   <Input {...form.register('email')} type="email" placeholder="student@email.com" />

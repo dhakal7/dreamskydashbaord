@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/select'
 import { isMockMode } from '@/lib/api-client'
 import { useCreateCountry, useUpdateCountry } from '@/hooks/use-universities'
+import { getCountryFlag } from '@/lib/country-flags'
+import { getCountryCurrency } from '@/lib/country-currency'
 import { useCountriesStore } from '../store'
 import type { Country } from '@/types'
 
@@ -54,11 +56,12 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
   }, [open, country])
 
   function handleSubmit() {
-    if (!name.trim() || !code.trim() || !flag.trim()) {
-      setError('Name, code, and flag are required')
+    if (!name.trim() || !code.trim()) {
+      setError('Name and ISO code are required')
       return
     }
-    const tuition = parseInt(avgTuitionUsd, 10)
+    const resolvedFlag = getCountryFlag({ code: code.trim(), name: name.trim(), flag: flag.trim() || null })
+    const tuition = avgTuitionUsd.trim() ? parseInt(avgTuitionUsd, 10) : 0
     if (isNaN(tuition) || tuition < 0) {
       setError('Average tuition must be a valid positive number')
       return
@@ -73,7 +76,7 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
               updateCountry(country.id, {
                 name: name.trim(),
                 code: code.trim().toUpperCase(),
-                flag: flag.trim(),
+                flag: resolvedFlag,
                 visaDifficulty,
                 avgTuitionUsd: tuition,
               })
@@ -86,7 +89,7 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
       updateCountry(country.id, {
         name: name.trim(),
         code: code.trim().toUpperCase(),
-        flag: flag.trim(),
+        flag: resolvedFlag,
         visaDifficulty,
         avgTuitionUsd: tuition,
       })
@@ -99,7 +102,7 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
               addCountry({
                 name: name.trim(),
                 code: code.trim().toUpperCase(),
-                flag: flag.trim(),
+                flag: resolvedFlag,
                 visaDifficulty,
                 avgTuitionUsd: tuition,
                 universityCount: 0,
@@ -115,7 +118,7 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
       addCountry({
         name: name.trim(),
         code: code.trim().toUpperCase(),
-        flag: flag.trim(),
+        flag: resolvedFlag,
         visaDifficulty,
         avgTuitionUsd: tuition,
         universityCount: 0,
@@ -141,12 +144,25 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Code</label>
-              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. AU" />
+              <label className="text-xs font-semibold text-foreground">Code (ISO-2)</label>
+              <Input
+                value={code}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setCode(next)
+                  const derived = getCountryFlag({ code: next, name })
+                  if (derived !== '🌐') setFlag(derived)
+                }}
+                placeholder="e.g. JP, DE, AU"
+              />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Flag (emoji)</label>
-              <Input value={flag} onChange={(e) => setFlag(e.target.value)} placeholder="e.g. 🇦🇺" />
+              <label className="text-xs font-semibold text-foreground">Flag (auto)</label>
+              <Input
+                value={flag || getCountryFlag({ code, name })}
+                onChange={(e) => setFlag(e.target.value)}
+                placeholder="Auto from code"
+              />
             </div>
           </div>
 
@@ -165,7 +181,9 @@ export function CountryDialog({ country, open, onOpenChange }: CountryDialogProp
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Avg Tuition (USD/yr)</label>
+            <label className="text-xs font-semibold text-foreground">
+              Avg Tuition ({getCountryCurrency({ code, name }).code}/yr)
+            </label>
             <Input type="number" min={0} value={avgTuitionUsd} onChange={(e) => setAvgTuitionUsd(e.target.value)} placeholder="e.g. 24000" />
           </div>
 

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import {
   Award,
   PlaneTakeoff,
@@ -41,6 +42,8 @@ import {
   useVisaGrantedAnalytics,
   useUpdateDeparture,
 } from '@/hooks/use-visa'
+import { useCountryOptions } from '@/hooks/use-universities'
+import { getCountryFlag } from '@/lib/country-flags'
 import type { VisaGrantedStudent } from '@/api/visa-api'
 
 const DEPARTURE_STATUS_META: Record<
@@ -56,6 +59,12 @@ const DEPARTURE_STATUS_META: Record<
 
 export default function VisaGrantedPage() {
   const currentUser = useAuthStore((s) => s.currentUser)
+  const [searchParams] = useSearchParams()
+  const rawStatus = searchParams.get('status')
+  const initialStatus =
+    rawStatus === 'PREPARING' || rawStatus === 'TICKET_BOOKED' || rawStatus === 'DEPARTED'
+      ? rawStatus
+      : 'all'
 
   const [search, setSearch] = useState('')
   const [selectedCounselor, setSelectedCounselor] = useState(() =>
@@ -65,7 +74,7 @@ export default function VisaGrantedPage() {
     currentUser?.role === 'referral_agent' ? currentUser.id : 'all'
   )
   const [selectedCountry, setSelectedCountry] = useState('all')
-  const [selectedStatus, setSelectedStatus] = useState('all')
+  const [selectedStatus, setSelectedStatus] = useState(initialStatus)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   // Selected student for departure update dialog
@@ -93,10 +102,27 @@ export default function VisaGrantedPage() {
 
   const updateDepartureMutation = useUpdateDeparture()
 
+  const { countries: configuredCountries } = useCountryOptions()
+
   // Counselors & agents options with counts from analytics
   const counselorOptions = analytics?.counselors || []
   const agentOptions = analytics?.referralAgents || []
-  const countryOptions = analytics?.countries || []
+  const countryOptions = useMemo(() => {
+    const map = new Map<string, { country: string; count: number; flag: string }>()
+    for (const c of configuredCountries) {
+      map.set(c.name.toLowerCase(), { country: c.name, count: 0, flag: c.flag })
+    }
+    for (const co of analytics?.countries || []) {
+      const key = co.country.toLowerCase()
+      const existing = map.get(key)
+      map.set(key, {
+        country: existing?.country ?? co.country,
+        count: co.count,
+        flag: existing?.flag ?? getCountryFlag(co.country),
+      })
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.country.localeCompare(b.country))
+  }, [configuredCountries, analytics?.countries])
 
   // Check if current user has permission to update departure for a student
   const canUpdateStudentDeparture = (student: VisaGrantedStudent) => {
@@ -191,7 +217,14 @@ export default function VisaGrantedPage() {
 
       {/* ── KPI Stat Cards ── */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Card className="p-4 border-l-4 border-l-sky-500">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('all')}
+          className={cn(
+            'rounded-xl border border-border bg-card p-4 border-l-4 border-l-sky-500 text-left transition-all hover:border-sky-400 hover:shadow-md cursor-pointer',
+            selectedStatus === 'all' && 'ring-2 ring-sky-500 bg-sky-500/[0.03]'
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Total Visa Approved</p>
@@ -202,9 +235,16 @@ export default function VisaGrantedPage() {
               <Award className="size-5" />
             </div>
           </div>
-        </Card>
+        </button>
 
-        <Card className="p-4 border-l-4 border-l-amber-500">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus((prev) => (prev === 'PREPARING' ? 'all' : 'PREPARING'))}
+          className={cn(
+            'rounded-xl border border-border bg-card p-4 border-l-4 border-l-amber-500 text-left transition-all hover:border-amber-400 hover:shadow-md cursor-pointer',
+            selectedStatus === 'PREPARING' && 'ring-2 ring-amber-500 bg-amber-500/[0.03]'
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Preparing Departure</p>
@@ -215,9 +255,16 @@ export default function VisaGrantedPage() {
               <PlaneTakeoff className="size-5" />
             </div>
           </div>
-        </Card>
+        </button>
 
-        <Card className="p-4 border-l-4 border-l-indigo-500">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus((prev) => (prev === 'TICKET_BOOKED' ? 'all' : 'TICKET_BOOKED'))}
+          className={cn(
+            'rounded-xl border border-border bg-card p-4 border-l-4 border-l-indigo-500 text-left transition-all hover:border-indigo-400 hover:shadow-md cursor-pointer',
+            selectedStatus === 'TICKET_BOOKED' && 'ring-2 ring-indigo-500 bg-indigo-500/[0.03]'
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Ticket Booked</p>
@@ -228,9 +275,16 @@ export default function VisaGrantedPage() {
               <Ticket className="size-5" />
             </div>
           </div>
-        </Card>
+        </button>
 
-        <Card className="p-4 border-l-4 border-l-emerald-500">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus((prev) => (prev === 'DEPARTED' ? 'all' : 'DEPARTED'))}
+          className={cn(
+            'rounded-xl border border-border bg-card p-4 border-l-4 border-l-emerald-500 text-left transition-all hover:border-emerald-400 hover:shadow-md cursor-pointer',
+            selectedStatus === 'DEPARTED' && 'ring-2 ring-emerald-500 bg-emerald-500/[0.03]'
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Successfully Departed</p>
@@ -243,7 +297,7 @@ export default function VisaGrantedPage() {
               <PlaneLanding className="size-5" />
             </div>
           </div>
-        </Card>
+        </button>
       </div>
 
       {/* ── Filters & Search Bar ── */}
@@ -308,7 +362,7 @@ export default function VisaGrantedPage() {
                   <SelectItem value="all">All Countries</SelectItem>
                   {countryOptions.map((co) => (
                     <SelectItem key={co.country} value={co.country}>
-                      {co.country} ({co.count})
+                      {co.flag} {co.country} ({co.count})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -415,7 +469,7 @@ export default function VisaGrantedPage() {
                     {/* Destination & Program */}
                     <div className="rounded-lg bg-secondary/30 p-2.5 space-y-1">
                       <div className="flex items-center gap-1.5 font-medium">
-                        <span className="text-base">{s.countryFlag}</span>
+                        <span className="text-base">{getCountryFlag({ name: s.countryName, flag: s.countryFlag })}</span>
                         <span>{s.universityName}</span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -543,7 +597,7 @@ export default function VisaGrantedPage() {
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-medium flex items-center gap-1.5">
-                          <span>{s.countryFlag}</span>
+                          <span>{getCountryFlag({ name: s.countryName, flag: s.countryFlag })}</span>
                           <span>{s.universityName}</span>
                         </div>
                         <p className="text-xs text-muted-foreground">{s.courseName}</p>

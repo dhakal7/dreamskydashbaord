@@ -40,6 +40,94 @@ function resolveStudentBranchId(student) {
     return null;
 }
 
+const DEFAULT_VISA_CHECKLIST_STEPS = Object.freeze([
+    { step: "medical", label: "Medical Exam" },
+    { step: "biometric", label: "Biometric Enrollment" },
+    { step: "financial", label: "Financial Verification" },
+    { step: "interview", label: "Visa Interview" },
+    { step: "embassy_submission", label: "Embassy Submission" },
+]);
+
+const isPlaceholderCountry = (val) => {
+    if (typeof val !== "string") return true;
+    const normalized = val.trim().toLowerCase();
+    return !normalized || normalized === "general" || normalized === "n/a" || normalized === "unknown";
+};
+
+const parseFirstCountryFromNotes = (notes) => {
+    if (typeof notes !== "string" || !notes.trim()) return null;
+    const match = notes.match(/Interested Countries:\s*([^|]+)/i);
+    if (!match) return null;
+    const first = match[1].split(",")[0]?.trim();
+    return first && !isPlaceholderCountry(first) ? first : null;
+};
+
+const resolveVisaCountry = (vc) => {
+    if (!vc || typeof vc !== "object") return null;
+    if (!isPlaceholderCountry(vc.country)) return vc.country.trim();
+    const uniCountry = vc.application?.university?.country?.name;
+    if (!isPlaceholderCountry(uniCountry)) return uniCountry.trim();
+    if (!isPlaceholderCountry(vc.embassy)) return vc.embassy.trim();
+    const preferred = vc.application?.student?.academicBackground?.preferredCountries;
+    if (Array.isArray(preferred) && preferred.length > 0 && !isPlaceholderCountry(preferred[0])) {
+        return preferred[0].trim();
+    }
+    return parseFirstCountryFromNotes(vc.application?.student?.notes);
+};
+
+const normalizeVisaChecklist = (rawChecklist) => {
+    const existingMap = new Map();
+    if (Array.isArray(rawChecklist)) {
+        for (const entry of rawChecklist) {
+            if (!entry || typeof entry !== "object" || typeof entry.step !== "string") continue;
+            existingMap.set(entry.step, entry);
+        }
+    }
+    return DEFAULT_VISA_CHECKLIST_STEPS.map(({ step, label }) => {
+        const saved = existingMap.get(step);
+        const na = Boolean(saved?.na);
+        const completed = na ? false : Boolean(saved?.completed);
+        return {
+            step,
+            label,
+            completed,
+            na,
+            completedAt: (completed || na) && saved?.completedAt ? String(saved.completedAt) : null,
+        };
+    });
+};
+
+const computeVisaProgress = (checklist, status, hasPersistedChecklist) => {
+    const normStatus = String(status || "NOT_APPLIED").toUpperCase();
+    if (normStatus === "NOT_APPLIED") return 0;
+    if (normStatus === "APPROVED") return 100;
+    if (normStatus === "PREPARING" || normStatus === "RESUBMITTING") {
+        if (!hasPersistedChecklist) return 0;
+    }
+    if (normStatus === "SUBMITTED" && !hasPersistedChecklist) {
+        return 100; // Backward compatibility for legacy submitted cases
+    }
+    if (normStatus === "REFUSED" && !hasPersistedChecklist) {
+        return 0;
+    }
+    if (!Array.isArray(checklist) || checklist.length === 0) return 0;
+    const resolved = checklist.filter((item) => item && (item.completed === true || item.na === true)).length;
+    return Math.round((resolved / checklist.length) * 100);
+};
+
+const formatVisaCase = (vc) => {
+    if (!vc) return null;
+    const hasPersistedChecklist = Array.isArray(vc.checklist) && vc.checklist.length > 0;
+    const checklist = normalizeVisaChecklist(vc.checklist);
+    return {
+        ...vc,
+        country: resolveVisaCountry(vc),
+        checklist,
+        progress: computeVisaProgress(checklist, vc.status, hasPersistedChecklist),
+        refusalReason: typeof vc.refusalReason === "string" && vc.refusalReason.trim() ? vc.refusalReason.trim() : null,
+    };
+};
+
 const includeRelations = {
     application: {
         select: {
@@ -52,6 +140,7 @@ const includeRelations = {
                     firstName: true,
                     lastName: true,
                     email: true,
+                    notes: true,
                     assignedCounselorId: true,
                     academicBackground: true,
                     assignedCounselor: {
@@ -59,7 +148,13 @@ const includeRelations = {
                     },
                 },
             },
-            university: { select: { id: true, name: true } },
+            university: {
+                select: {
+                    id: true,
+                    name: true,
+                    country: { select: { id: true, name: true } },
+                },
+            },
             course: { select: { id: true, name: true, level: true } },
         },
     },
@@ -250,15 +345,26 @@ const createVisaCase = async (data, currentUser = null) => {
         const existing = await tx.visaCase.findUnique({ where: { applicationId } });
         if (existing) throw AppError.conflict("A visa case already exists for this application.", "VISA_CASE_EXISTS");
 
-        return tx.visaCase.create({
+        let resolvedCountry = !isPlaceholderCountry(data.country) ? data.country.trim() : null;
+        if (!resolvedCountry && targetStudent) {
+            const preferred = targetStudent.academicBackground?.preferredCountries;
+            if (Array.isArray(preferred) && preferred.length > 0 && !isPlaceholderCountry(preferred[0])) {
+                resolvedCountry = preferred[0].trim();
+            }
+        }
+
+        const created = await tx.visaCase.create({
             data: {
                 applicationId,
+                country: resolvedCountry,
+                checklist: null,
                 visaType: data.visaType?.trim() || null,
-                embassy: data.embassy?.trim() || data.country?.trim() || null,
+                embassy: data.embassy?.trim() || resolvedCountry || null,
                 notes: data.notes?.trim() || null,
             },
             include: includeRelations,
         });
+        return formatVisaCase(created);
     });
 };
 
@@ -278,7 +384,7 @@ const getVisaCaseById = async (id, currentUser = null) => {
     } catch {
         throw AppError.notFound("Visa case not found.", "VISA_CASE_NOT_FOUND");
     }
-    return vc;
+    return formatVisaCase(vc);
 };
 
 const buildVisaScopeWhere = (currentUser = null, existingApplicationFilter = undefined) => {
@@ -339,13 +445,29 @@ const buildVisaScopeWhere = (currentUser = null, existingApplicationFilter = und
 
 // ─── LIST / FILTER ────────────────────────────────────────────────────────────
 const listVisaCases = async (query = {}, currentUser = null) => {
-    const { status, applicationId, studentId, page, limit } = query;
+    const { status, applicationId, studentId, country, page, limit } = query;
     const baseApplicationFilter = studentId ? { studentId } : undefined;
     const scopeWhere = buildVisaScopeWhere(currentUser, baseApplicationFilter);
     const where = { ...scopeWhere };
 
     if (status) where.status = status;
     if (applicationId) where.applicationId = applicationId;
+
+    const normalizedCountry =
+        typeof country === "string" && country.trim() && !isPlaceholderCountry(country)
+            ? country.trim()
+            : null;
+
+    if (normalizedCountry) {
+        where.AND = where.AND || [];
+        where.AND.push({
+            OR: [
+                { country: { equals: normalizedCountry, mode: "insensitive" } },
+                { embassy: { contains: normalizedCountry, mode: "insensitive" } },
+                { application: { university: { country: { name: { equals: normalizedCountry, mode: "insensitive" } } } } },
+            ],
+        });
+    }
 
     const pageNum = Math.max(parseInt(page) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(limit) || 20, 1), 100);
@@ -363,7 +485,7 @@ const listVisaCases = async (query = {}, currentUser = null) => {
     ]);
 
     return {
-        visaCases,
+        visaCases: visaCases.map(formatVisaCase),
         pagination: { page: pageNum, limit: pageSize, total, totalPages: Math.ceil(total / pageSize) },
     };
 };
@@ -384,10 +506,65 @@ const updateVisaCase = async (id, data, currentUser = null) => {
     const update = {};
     if (data.visaType !== undefined) update.visaType = data.visaType?.trim() || null;
     if (data.embassy !== undefined) update.embassy = data.embassy?.trim() || null;
+    if (data.country !== undefined) update.country = isPlaceholderCountry(data.country) ? null : data.country.trim();
     if (data.notes !== undefined) update.notes = data.notes?.trim() || null;
     if (data.resubmissionLink !== undefined) update.resubmissionLink = data.resubmissionLink?.trim() || null;
 
-    return prisma.visaCase.update({ where: { id }, data: update, include: includeRelations });
+    const updated = await prisma.visaCase.update({ where: { id }, data: update, include: includeRelations });
+    return formatVisaCase(updated);
+};
+
+// ─── UPDATE MANUAL CHECKLIST (only allowed in PREPARING / RESUBMITTING) ──────
+const updateVisaChecklist = async (id, checklistInput, currentUser = null) => {
+    if (!currentUser) {
+        throw AppError.unauthorized("Authentication required.", "UNAUTHORIZED");
+    }
+    const existing = await prisma.visaCase.findUnique({
+        where: { id },
+        include: includeRelations,
+    });
+    if (!existing) throw AppError.notFound("Visa case not found.", "VISA_CASE_NOT_FOUND");
+
+    assertVisaCaseAuthorization(existing, currentUser, "update checklist of");
+
+    if (existing.status !== "PREPARING" && existing.status !== "RESUBMITTING") {
+        throw AppError.badRequest(
+            "Checklist items can only be updated while the visa case is In Progress.",
+            "CHECKLIST_LOCKED"
+        );
+    }
+
+    if (!Array.isArray(checklistInput)) {
+        throw AppError.badRequest("checklist must be an array.", "VALIDATION_ERROR");
+    }
+
+    const prevMap = new Map(normalizeVisaChecklist(existing.checklist).map((item) => [item.step, item]));
+    const incomingMap = new Map();
+    for (const raw of checklistInput) {
+        if (!raw || typeof raw !== "object" || typeof raw.step !== "string") continue;
+        incomingMap.set(raw.step, raw);
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextChecklist = DEFAULT_VISA_CHECKLIST_STEPS.map(({ step, label }) => {
+        const prev = prevMap.get(step);
+        const inc = incomingMap.get(step);
+        if (!inc) return prev;
+        const na = Boolean(inc.na);
+        const completed = na ? false : Boolean(inc.completed);
+        const completedAt =
+            completed || na
+                ? (prev?.completedAt || nowIso)
+                : null;
+        return { step, label, completed, na, completedAt };
+    });
+
+    const updated = await prisma.visaCase.update({
+        where: { id },
+        data: { checklist: nextChecklist },
+        include: includeRelations,
+    });
+    return formatVisaCase(updated);
 };
 
 // ─── CHANGE STATUS ────────────────────────────────────────────────────────────
@@ -409,6 +586,19 @@ const changeStatus = async (id, { status, refusalReason }, currentUser = null) =
             `Cannot move from ${existing.status} to ${status}. Allowed: ${allowed.join(", ") || "none (terminal)"}`,
             "INVALID_STATUS_TRANSITION"
         );
+
+    // 100% manual checklist gate before submitting from In Progress / Resubmitting
+    if (status === "SUBMITTED" && (existing.status === "PREPARING" || existing.status === "RESUBMITTING")) {
+        const normalized = normalizeVisaChecklist(existing.checklist);
+        const hasPersisted = Array.isArray(existing.checklist) && existing.checklist.length > 0;
+        const allDone = hasPersisted && normalized.every((item) => item.completed === true || item.na === true);
+        if (!allDone) {
+            throw AppError.badRequest(
+                "Complete all checklist items (or mark country-specific items as N/A) before marking as Submitted.",
+                "INCOMPLETE_CHECKLIST"
+            );
+        }
+    }
 
     const update = { status };
 
@@ -500,7 +690,7 @@ const changeStatus = async (id, { status, refusalReason }, currentUser = null) =
         }).catch(() => {});
     }
 
-    return updated;
+    return formatVisaCase(updated);
 };
 
 // ─── DELETE ───────────────────────────────────────────────────────────────────
@@ -884,6 +1074,7 @@ module.exports = {
     getVisaCaseById,
     listVisaCases,
     updateVisaCase,
+    updateVisaChecklist,
     changeStatus,
     deleteVisaCase,
     getDashboardStats,
@@ -892,4 +1083,9 @@ module.exports = {
     updateStudentDepartureStatus,
     assertVisaCaseAuthorization,
     buildVisaScopeWhere,
+    DEFAULT_VISA_CHECKLIST_STEPS,
+    resolveVisaCountry,
+    normalizeVisaChecklist,
+    computeVisaProgress,
+    formatVisaCase,
 };

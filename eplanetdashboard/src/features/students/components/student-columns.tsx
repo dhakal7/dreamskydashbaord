@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import dayjs from 'dayjs'
-import { MoreHorizontal, Phone } from 'lucide-react'
+import { AlertTriangle, MoreHorizontal, Phone } from 'lucide-react'
 import type { Student } from '@/types'
+import { isStudentIntakeMissing } from '../lib/intake-options'
 import { PersonAvatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -134,11 +135,37 @@ export const studentColumns: ColumnDef<Student, any>[] = [
     header: 'Country / Level',
     cell: ({ row }) => (
       <div className="text-[13px]">
-        <p>{row.original.preferredCountries[0]}</p>
+        <p>{row.original.preferredCountries[0] || '—'}</p>
         <p className="text-xs capitalize text-muted-foreground">{row.original.preferredLevel}</p>
       </div>
     ),
     enableSorting: false,
+  },
+  {
+    accessorKey: 'intendedIntake',
+    header: 'Intended Intake',
+    cell: ({ row }) => {
+      const intake = (row.original.intendedIntake || '').trim()
+      if (intake) {
+        return (
+          <Badge variant="info" className="text-[11px] font-medium whitespace-nowrap">
+            {intake}
+          </Badge>
+        )
+      }
+      if (isStudentIntakeMissing(row.original)) {
+        return (
+          <Badge
+            variant="warning"
+            className="text-[11px] font-medium whitespace-nowrap gap-1"
+          >
+            <AlertTriangle className="size-3 shrink-0" />
+            Intake Missing
+          </Badge>
+        )
+      }
+      return <span className="text-xs text-muted-foreground">—</span>
+    },
   },
   {
     accessorKey: 'phone',

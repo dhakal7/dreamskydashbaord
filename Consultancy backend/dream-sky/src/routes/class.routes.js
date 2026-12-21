@@ -7,7 +7,19 @@ const router = Router();
 
 router.use(requireAuth);
 
-// ─── Teacher / Student Portal Views (static paths BEFORE /:id) ───────────────
+// ─── Teacher / Student Portal Views & Front Desk Alerts (static paths BEFORE /:id) ───
+router.get(
+  "/front-desk-alerts",
+  requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "FRONT_DESK"),
+  classController.getFrontDeskAlerts
+);
+
+router.patch(
+  "/enrollments/:enrollmentId/extend",
+  requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "FRONT_DESK"),
+  classController.extendEnrollment
+);
+
 router.get(
   "/teacher/me",
   requireRole("TEACHER"),
@@ -65,6 +77,12 @@ router.post(
 );
 
 // ─── Attendance ───────────────────────────────────────────────────────────────
+router.get(
+  "/:classId/attendance",
+  requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK", "TEACHER", "STUDENT"),
+  classController.getClassAttendance
+);
+
 router.post(
   "/:classId/attendance",
   requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "TEACHER", "FRONT_DESK"),

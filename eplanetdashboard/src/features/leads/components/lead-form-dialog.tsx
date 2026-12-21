@@ -11,8 +11,7 @@ import { Input } from '@/components/ui/input'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { countries as seedCountries } from '@/mock'
-import { useCountriesStore } from '@/features/countries/store'
+import { useCountryOptions } from '@/hooks/use-universities'
 import { useLeadsStore } from '../store'
 import { isMockMode } from '@/lib/api-client'
 import { useCreateLiveLead, useUpdateLiveLead } from '@/hooks/use-leads-live'
@@ -60,15 +59,6 @@ const priorityLabels: Record<Priority, string> = {
   low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent',
 }
 
-const DEFAULT_TARGET_COUNTRIES = [
-  { id: 'c-au', name: 'Australia', flag: '🇦🇺' },
-  { id: 'c-uk', name: 'United Kingdom', flag: '🇬🇧' },
-  { id: 'c-ca', name: 'Canada', flag: '🇨🇦' },
-  { id: 'c-us', name: 'United States', flag: '🇺🇸' },
-  { id: 'c-nz', name: 'New Zealand', flag: '🇳🇿' },
-  { id: 'c-other', name: 'Other', flag: '🌐' },
-]
-
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 interface LeadFormDialogProps {
@@ -80,15 +70,12 @@ interface LeadFormDialogProps {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function LeadFormDialog({ open, onOpenChange, leadToEdit }: LeadFormDialogProps) {
-  const storeCountries = useCountriesStore((s) => s.countries)
-  const baseCountries = (storeCountries && storeCountries.length > 0)
-    ? storeCountries
-    : (seedCountries && seedCountries.length > 0 ? seedCountries : DEFAULT_TARGET_COUNTRIES)
+  const { countries: liveCountries } = useCountryOptions()
 
   const countries = useMemo(() => {
-    if (baseCountries.some((c) => c.name.toLowerCase() === 'other')) return baseCountries
-    return [...baseCountries, { id: 'c-other', name: 'Other', flag: '🌐' }]
-  }, [baseCountries])
+    if (liveCountries.some((c) => c.name.toLowerCase() === 'other')) return liveCountries
+    return [...liveCountries, { id: 'c-other', name: 'Other', code: 'OTHER', flag: '🌐' }]
+  }, [liveCountries])
 
   const addLead = useLeadsStore((s) => s.addLead)
   const updateLead = useLeadsStore((s) => s.updateLead)

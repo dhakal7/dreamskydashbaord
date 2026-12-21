@@ -1,12 +1,20 @@
-import { Sparkles, CheckCircle2, TrendingUp, ShieldCheck, Loader2 } from 'lucide-react'
+import { useState } from 'react'
+import { Sparkles, CheckCircle2, TrendingUp, ShieldCheck, Loader2, Edit2, AlertTriangle, Calendar } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { formatCurrency } from '@/lib/utils'
+import { useAuthStore } from '@/store/auth-store'
+import { hasPermission } from '@/lib/rbac'
+import { EditStudyPreferencesDialog } from '../section-edit-dialogs'
+import { isStudentIntakeMissing } from '../../lib/intake-options'
 import type { Student } from '@/types'
 import { useGenerateRecommendations, useLatestRecommendation } from '@/hooks/use-recommendations'
 
 export function PreferencesTab({ student }: { student: Student }) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const canManage = hasPermission(currentUser?.role ?? 'student', 'students.manage')
+  const [editOpen, setEditOpen] = useState(false)
   const { data: latestRec, isLoading: isFetchingRec } = useLatestRecommendation(student.id)
   const generateRec = useGenerateRecommendations()
 
@@ -24,13 +32,41 @@ export function PreferencesTab({ student }: { student: Student }) {
   return (
     <div className="space-y-5">
       <Card className="p-5 space-y-4">
-        <h4 className="text-sm font-semibold text-foreground">Study Preferences</h4>
-        <div>
-          <p className="text-xs text-muted-foreground mb-2">Preferred Countries</p>
-          <div className="flex flex-wrap gap-1.5">
-            {student.preferredCountries.map((c) => (
-              <Badge key={c} variant="info">{c}</Badge>
-            ))}
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-semibold text-foreground">Study Preferences</h4>
+          {canManage && (
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setEditOpen(true)}>
+              <Edit2 className="size-3.5" /> Edit Preferences
+            </Button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <p className="text-xs text-muted-foreground mb-1.5">Intended Intake</p>
+            {student.intendedIntake ? (
+              <Badge variant="info" className="gap-1">
+                <Calendar className="size-3" /> {student.intendedIntake}
+              </Badge>
+            ) : isStudentIntakeMissing(student) ? (
+              <Badge variant="warning" className="gap-1">
+                <AlertTriangle className="size-3" /> Intake Missing
+              </Badge>
+            ) : (
+              <span className="text-xs text-muted-foreground">—</span>
+            )}
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground mb-1.5">Preferred Countries</p>
+            <div className="flex flex-wrap gap-1.5">
+              {student.preferredCountries.length > 0 ? (
+                student.preferredCountries.map((c) => (
+                  <Badge key={c} variant="info">{c}</Badge>
+                ))
+              ) : (
+                <span className="text-xs text-muted-foreground">None selected</span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -45,6 +81,8 @@ export function PreferencesTab({ student }: { student: Student }) {
           </div>
         </div>
       </Card>
+
+      <EditStudyPreferencesDialog open={editOpen} onOpenChange={setEditOpen} student={student} />
 
       {/* ── AI Recommendation Engine Section ── */}
       <Card className="border-brand-500/20 bg-gradient-to-br from-brand-500/5 via-background to-brand-500/10 p-5 space-y-4">

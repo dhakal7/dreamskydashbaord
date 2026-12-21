@@ -7,6 +7,7 @@ import { CalendarClock, Plus, UserPlus, Wallet, CalendarCheck, RefreshCw, AlertC
 import { RoleStatCards } from './shared'
 import { TodaysAppointmentsPanel, UpcomingFollowUpsPanel } from '../components/panels'
 import { TodaysActionQueuePanel } from '../components/todays-action-queue-panel'
+import { FrontDeskClassAlertsPanel } from '../components/front-desk-class-alerts-panel'
 import { useFrontDeskStats, ZERO_FRONT_DESK } from '../hooks/use-dashboard-stats'
 import { AppointmentDialog } from '@/features/appointments/components/appointment-dialog'
 import { LeadFormDialog } from '@/features/leads/components/lead-form-dialog'
@@ -24,15 +25,16 @@ export function FrontDeskDashboard() {
   const [leadDialogOpen, setLeadDialogOpen] = useState(false)
 
   const stats = [
-    { label: 'New Leads Today', value: fdStats.newLeadsToday, icon: UserPlus, color: '#2563EB' },
-    { label: 'Pending Follow-ups', value: fdStats.pendingFollowUps, icon: CalendarClock, color: '#D97706' },
-    { label: "Today's Appointments", value: fdStats.todaysAppointments, icon: CalendarCheck, color: '#0891B2' },
+    { label: 'New Leads Today', value: fdStats.newLeadsToday, icon: UserPlus, color: '#2563EB', to: '/leads?quick=recent30' },
+    { label: 'Pending Follow-ups', value: fdStats.pendingFollowUps, icon: CalendarClock, color: '#D97706', to: '/follow-ups?status=pending' },
+    { label: "Today's Appointments", value: fdStats.todaysAppointments, icon: CalendarCheck, color: '#0891B2', to: '/appointments' },
     {
       label: 'Outstanding Fee Records',
       value: fdStats.feeCollectionQueue,
       icon: Wallet,
       color: '#16A34A',
       sub: typeof fdStats.uniqueStudentsWithDues === 'number' ? `${fdStats.uniqueStudentsWithDues} students with dues` : undefined,
+      to: '/fees',
     },
   ]
 
@@ -108,6 +110,8 @@ export function FrontDeskDashboard() {
           </Button>
         </div>
       </Card>
+
+      <FrontDeskClassAlertsPanel />
 
       <TodaysActionQueuePanel />
 
