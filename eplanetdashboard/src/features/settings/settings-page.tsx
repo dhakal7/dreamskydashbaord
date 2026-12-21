@@ -29,21 +29,23 @@ function StaffProfileSection() {
       phone?: string | null
     }>('/auth/me'),
     enabled: !mockMode,
+    refetchOnWindowFocus: false,
   })
 
   const [name, setName] = useState(currentUser.name)
   const [email, setEmail] = useState(currentUser.email)
   const [phone, setPhone] = useState('')
+  const [isDirty, setIsDirty] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!mockMode && meData) {
+    if (!mockMode && meData && !isDirty) {
       const fullName = `${meData.firstName || ''} ${meData.lastName || ''}`.trim()
       setName(fullName || currentUser.name)
       setEmail(meData.email || currentUser.email)
       setPhone(meData.phone || '')
     }
-  }, [mockMode, meData, currentUser.name, currentUser.email])
+  }, [mockMode, meData, currentUser.name, currentUser.email, isDirty])
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -92,24 +94,27 @@ function StaffProfileSection() {
       }))
 
       try {
-        const rawUser = localStorage.getItem('dreamsky-user')
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser)
-          localStorage.setItem(
-            'dreamsky-user',
-            JSON.stringify({
-              ...parsed,
-              firstName: updated?.firstName ?? parsed.firstName,
-              lastName: updated?.lastName ?? parsed.lastName,
-              email: resolvedEmail,
-              phone: updated?.phone ?? (trimmedPhone || null),
-            })
-          )
+        for (const storage of [window.localStorage, window.sessionStorage]) {
+          const rawUser = storage.getItem('dreamsky-user')
+          if (rawUser) {
+            const parsed = JSON.parse(rawUser)
+            storage.setItem(
+              'dreamsky-user',
+              JSON.stringify({
+                ...parsed,
+                firstName: updated?.firstName ?? parsed.firstName,
+                lastName: updated?.lastName ?? parsed.lastName,
+                email: resolvedEmail,
+                phone: updated?.phone ?? (trimmedPhone || null),
+              })
+            )
+          }
         }
       } catch {
         // Ignore storage sync errors
       }
 
+      setIsDirty(false)
       await refetch()
       toast.success('Profile updated successfully')
     } catch (err: any) {
@@ -143,13 +148,16 @@ function StaffProfileSection() {
             </Button>
           </div>
         ) : (
-          <form onSubmit={handleSaveProfile} className="space-y-4">
+          <form onSubmit={handleSaveProfile} noValidate className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Full Name</label>
                 <Input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value)
+                    setIsDirty(true)
+                  }}
                   placeholder="Full Name"
                   disabled={saving}
                 />
@@ -159,7 +167,10 @@ function StaffProfileSection() {
                 <Input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    setIsDirty(true)
+                  }}
                   placeholder="Email Address"
                   disabled={saving}
                 />
@@ -168,7 +179,10 @@ function StaffProfileSection() {
                 <label className="text-xs font-medium text-muted-foreground">Phone Number</label>
                 <Input
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value)
+                    setIsDirty(true)
+                  }}
                   placeholder="e.g. +977 9801234567"
                   disabled={saving}
                 />
@@ -191,6 +205,8 @@ function StaffProfileSection() {
 function PasswordSection() {
   const logout = useAuthStore((s) => s.logout)
   const [showPassword, setShowPassword] = useState(false)
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -256,10 +272,12 @@ function PasswordSection() {
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Enter current password"
                 disabled={loading}
+                className="pr-10"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide current password' : 'Show current password'}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 disabled={loading}
               >
@@ -270,23 +288,47 @@ function PasswordSection() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">New Password</label>
-              <Input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password"
-                disabled={loading}
-              />
+              <div className="relative">
+                <Input
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  disabled={loading}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  disabled={loading}
+                >
+                  {showNewPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Confirm New Password</label>
-              <Input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Confirm new password"
-                disabled={loading}
-              />
+              <div className="relative">
+                <Input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm new password"
+                  disabled={loading}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  disabled={loading}
+                >
+                  {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </div>
           </div>
           <div className="flex justify-end pt-1">

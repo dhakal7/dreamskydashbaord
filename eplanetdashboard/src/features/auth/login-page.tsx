@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, LockKeyhole, Mail } from 'lucide-react'
+import { AlertTriangle, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -23,6 +23,7 @@ export default function LoginPage() {
   const [notice, setNotice] = useState<string | null>(() => storeExpiredMessage ?? consumeSessionExpiredNotice())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [remember, setRemember] = useState(() => tokenStore.getRemember())
 
   useEffect(() => {
@@ -91,15 +92,27 @@ export default function LoginPage() {
             onChange={(event) => setEmail(event.target.value)}
             disabled={isLoading}
           />
-          <Input
-            icon={<LockKeyhole />}
-            type="password"
-            required
-            placeholder="Password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            disabled={isLoading}
-          />
+          <div className="relative">
+            <Input
+              icon={<LockKeyhole />}
+              type={showPassword ? 'text' : 'password'}
+              required
+              placeholder="Password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={isLoading}
+              className="pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-50"
+              disabled={isLoading}
+            >
+              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
           <label
             htmlFor="remember-me"
             className="flex cursor-pointer select-none items-center gap-2 text-sm text-muted-foreground"
