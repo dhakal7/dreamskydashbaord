@@ -559,3 +559,94 @@ test("pettyCashExcelService: parses sample .xlsx, dual-column accounting sheets,
   assert.equal(singleRes.rows[0].entry.type, "CASH_IN");
   assert.equal(singleRes.rows[1].entry.type, "CASH_OUT");
 });
+
+test("pettyCashExcelService + pettyCashService: reconciles Receipts (NPR) vs Expenses (NPR) into negative net balance (-3000) and period filter", async () => {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ["Petty Cash Book (Daily Expense Ledger)"],
+    ["S.N.", "Date", "Particulars", "Category", "Bill / Receipt No.", "Receipts (NPR)", "Expenses (NPR)", "Balance (NPR)", "Remarks"],
+    [1, "21-Sep-2026", "Opening petty cash received", "Receipt", "", 10000, "", 10000, "Cash received"],
+    [2, "25-Sep-2026", "Office supplies", "Office Supplies", "235", "", 14000, -4000, "Bill available"],
+    [3, "02-Oct-2026", "Replenishment received", "Receipt", "", 16000, "", 12000, "Cash received"],
+    [4, "13-Oct-2026", "Staff lunch & utilities", "Food", "587", "", 15000, -3000, "Bill available"],
+    ["", "", "TOTAL", "", "", 26000, 29000, -3000, ""],
+    ["Legend:", "Green rows = cash received", "", "", "", "", "", "", ""],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, "Ledger");
+
+  const parsed = pettyCashExcelService.parsePettyCashWorkbook(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+  assert.equal(parsed.detectedColumns.cashIn, "Receipts (NPR)");
+  assert.equal(parsed.detectedColumns.cashOut, "Expenses (NPR)");
+  assert.equal(parsed.detectedColumns.ref, "Bill / Receipt No.");
+  assert.equal(parsed.validCount, 4);
+  assert.equal(parsed.invalidCount, 0);
+
+  const validEntries = parsed.rows.filter((r) => r.valid).map((r) => r.entry);
+  assert.deepEqual(
+    validEntries.map((e) => ({ date: e.entryDate, type: e.type, amount: e.amount })),
+    [
+      { date: "2026-09-21", type: "CASH_IN", amount: 10000 },
+      { date: "2026-09-25", type: "CASH_OUT", amount: 14000 },
+      { date: "2026-10-02", type: "CASH_IN", amount: 16000 },
+      { date: "2026-10-13", type: "CASH_OUT", amount: 15000 },
+    ]
+  );
+
+  // Import into mocked DB and verify summary + negative net balance + period filter
+  const stored = [];
+  let seq = 1;
+  modelMethodOverrides.set("pettyCashEntry.create", async ({ data }) => {
+    const rec = {
+      id: `pc-neg-${seq++}`,
+      ...data,
+      isVoided: false,
+      voidReason: null,
+      voidedAt: null,
+      voidedById: null,
+      createdAt: new Date(Date.now() + seq),
+    };
+    stored.push(rec);
+    return rec;
+  });
+  modelMethodOverrides.set("pettyCashEntry.findMany", async ({ where } = {}) =>
+    stored.filter((r) => {
+      if (where?.branchId && r.branchId !== where.branchId) return false;
+      if (where?.entryDate?.gte && new Date(r.entryDate) < where.entryDate.gte) return false;
+      if (where?.entryDate?.lte && new Date(r.entryDate) > where.entryDate.lte) return false;
+      return true;
+    })
+  );
+  modelMethodOverrides.set("auditLog.create", async () => ({ id: "aud-neg" }));
+
+  try {
+    const imported = await pettyCashService.bulkImportPettyCash(validEntries, USERS.FRONT_DESK);
+    assert.equal(imported.importedCount, 4);
+
+    // All-time summary: 26,000 in - 29,000 out = -3,000 deficit
+    const all = await pettyCashService.listPettyCash({}, USERS.FRONT_DESK);
+    assert.equal(all.summary.totalCashIn, 26000);
+    assert.equal(all.summary.totalCashOut, 29000);
+    assert.equal(all.summary.netBalance, -3000);
+    assert.equal(all.entries[0].runningBalance, -3000);
+
+    // September period filter: 10,000 in - 14,000 out = -4,000
+    const sep = await pettyCashService.listPettyCash(
+      { from: "2026-09-01", to: "2026-09-30T23:59:59.999Z" },
+      USERS.FRONT_DESK
+    );
+    assert.equal(sep.summary.totalCashIn, 10000);
+    assert.equal(sep.summary.totalCashOut, 14000);
+    assert.equal(sep.summary.netBalance, -4000);
+
+    // October period filter: 16,000 in - 15,000 out = +1,000
+    const oct = await pettyCashService.listPettyCash(
+      { from: "2026-10-01", to: "2026-10-31T23:59:59.999Z" },
+      USERS.FRONT_DESK
+    );
+    assert.equal(oct.summary.totalCashIn, 16000);
+    assert.equal(oct.summary.totalCashOut, 15000);
+    assert.equal(oct.summary.netBalance, 1000);
+  } finally {
+    modelMethodOverrides.clear();
+  }
+});

@@ -24,32 +24,79 @@ function normalizeType(raw) {
 function parseAmount(raw) {
   if (raw === null || raw === undefined || raw === "") return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
-  const cleaned = String(raw)
+  let str = String(raw)
     .replace(/npr|rs\.?|रू/gi, "")
     .replace(/[,\s]+/g, "")
     .trim();
-  if (!cleaned) return null;
-  const num = Number(cleaned);
+  if (!str) return null;
+  // Handle accounting parentheses e.g. "(3,848)" -> -3848
+  const parenMatch = str.match(/^\(([^)]+)\)$/);
+  if (parenMatch) {
+    str = `-${parenMatch[1]}`;
+  }
+  const num = Number(str);
   return Number.isFinite(num) ? num : null;
+}
+
+const MONTH_MAP = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function formatYmd(year, month, day) {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function parseExcelDate(raw) {
   if (raw === null || raw === undefined || raw === "") return null;
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
-    return raw.toISOString().slice(0, 10);
+    // Use local date parts so midnight local dates from SheetJS never shift back by 1 day in UTC+ timezones
+    return formatYmd(raw.getFullYear(), raw.getMonth() + 1, raw.getDate());
   }
   if (typeof raw === "number" && raw > 20000 && raw < 80000) {
-    // Excel serial date
+    // Excel serial date (timezone-independent)
     const parsed = XLSX.SSF.parse_date_code(raw);
     if (parsed && parsed.y && parsed.m && parsed.d) {
-      const y = String(parsed.y).padStart(4, "0");
-      const m = String(parsed.m).padStart(2, "0");
-      const d = String(parsed.d).padStart(2, "0");
-      return `${y}-${m}-${d}`;
+      return formatYmd(parsed.y, parsed.m, parsed.d);
     }
   }
   const str = String(raw).trim();
   if (!str) return null;
+
+  // Handle YYYY-MM-DD or YYYY/MM/DD directly without timezone drift
+  const ymd = str.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s].*)?$/);
+  if (ymd) {
+    return formatYmd(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]));
+  }
+
+  // Handle DD-MMM-YYYY or DD MMM YYYY (e.g., 21-Sep-2026)
+  const dMonY = str.match(/^(\d{1,2})[\s/-]+([A-Za-z]+)[\s/-]+(\d{4})$/);
+  if (dMonY) {
+    const month = MONTH_MAP[dMonY[2].toLowerCase()];
+    if (month) {
+      return formatYmd(Number(dMonY[3]), month, Number(dMonY[1]));
+    }
+  }
+
+  // Handle MMM DD, YYYY (e.g., Sep 21, 2026)
+  const monDY = str.match(/^([A-Za-z]+)[\s/-]+(\d{1,2}),?[\s/-]+(\d{4})$/);
+  if (monDY) {
+    const month = MONTH_MAP[monDY[1].toLowerCase()];
+    if (month) {
+      return formatYmd(Number(monDY[3]), month, Number(monDY[2]));
+    }
+  }
 
   // Handle DD/MM/YYYY or DD-MM-YYYY
   const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
@@ -57,17 +104,15 @@ function parseExcelDate(raw) {
     const p1 = Number(dmy[1]);
     const p2 = Number(dmy[2]);
     const y = Number(dmy[3]);
-    // If first part > 12, definitely DD/MM/YYYY; otherwise default to DD/MM/YYYY (Nepal standard) unless p2 > 12
+    // If second part > 12, MM/DD/YYYY; otherwise default to DD/MM/YYYY (Nepal standard)
     const day = p2 > 12 ? p2 : p1;
     const month = p2 > 12 ? p1 : p2;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${String(y).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    }
+    return formatYmd(y, month, day);
   }
 
   const dt = new Date(str);
   if (!Number.isNaN(dt.getTime())) {
-    return dt.toISOString().slice(0, 10);
+    return formatYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
   }
   return null;
 }
@@ -87,7 +132,7 @@ function detectHeaderMapping(rows) {
 
     const used = new Set();
 
-    const dateIdx = findIdx([/^date$/, "txn date", "entry date", "trans date", "date"], used);
+    const dateIdx = findIdx([/^date$/, /^(txn|entry|trans|transaction)\s+date$/, /^date\s+(?:of|ad|bs)\b/], used);
     if (dateIdx !== -1) used.add(dateIdx);
 
     // Match reference / receipt number / bill number FIRST so "Receipt No." is never mistaken for "Cash In"
@@ -113,22 +158,49 @@ function detectHeaderMapping(rows) {
     const typeIdx = findIdx([/^type$/, "txn type", "entry type", "dr cr", "transaction type"], used);
     if (typeIdx !== -1) used.add(typeIdx);
 
-    // Exclude payment method / mode / status columns from matching cashOut ("payment method" != "cash out")
+    // Exclude payment method / mode / status / number columns from matching amount columns
     const nonAmountExcluded = new Set(used);
     headers.forEach((h, idx) => {
-      if (/\b(method|mode|status|by|name|staff|phone|email|branch)\b/.test(h)) {
+      if (/\b(method|mode|status|by|name|staff|phone|email|branch|no|num|number|id|code)\b/.test(h)) {
         nonAmountExcluded.add(idx);
       }
     });
 
+    // Match currency-suffixed headers too (e.g., "Receipts (NPR)", "Received (NPR)", "Cash In (Rs.)", "Expenses (NPR)")
     const cashInIdx = findIdx(
-      ["cash in", "cash received", /^received$/, /^receipts?$/, /^income$/, /^in$/, "money in", "credit in", "deposit"],
+      [
+        "cash in",
+        "cash received",
+        "money in",
+        "credit in",
+        "deposit",
+        "inflow",
+        "replenish",
+        /\breceipts?\b/,
+        /\breceived\b/,
+        /\bincome\b/,
+        /\bcredit\b/,
+        /^in(?:\s+(?:npr|rs|amount))?$/,
+      ],
       nonAmountExcluded
     );
     if (cashInIdx !== -1) nonAmountExcluded.add(cashInIdx);
 
     const cashOutIdx = findIdx(
-      ["cash out", "cash paid", "expense", "spent", /^paid$/, /^payments?$/, /^out$/, "money out", "debit out", "withdrawal"],
+      [
+        "cash out",
+        "cash paid",
+        "money out",
+        "debit out",
+        "withdrawal",
+        "outflow",
+        /\bexpenses?\b/,
+        /\bspent\b/,
+        /\bpaid\b/,
+        /\bpayments?\b/,
+        /\bdebit\b/,
+        /^out(?:\s+(?:npr|rs|amount))?$/,
+      ],
       nonAmountExcluded
     );
     if (cashOutIdx !== -1) nonAmountExcluded.add(cashOutIdx);
@@ -195,7 +267,8 @@ function parsePettyCashWorkbook(buffer) {
 
   let workbook;
   try {
-    workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+    // Keep cellDates: false so Excel serial numbers parse via XLSX.SSF.parse_date_code with zero timezone drift
+    workbook = XLSX.read(buffer, { type: "buffer", cellDates: false });
   } catch (err) {
     throw AppError.badRequest("Unable to read Excel/CSV file. Please check the file format.", "INVALID_EXCEL_FILE");
   }

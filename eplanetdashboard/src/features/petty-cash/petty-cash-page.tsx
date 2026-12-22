@@ -62,12 +62,20 @@ const CATEGORIES = [
   'Misc',
 ]
 
+function formatSignedNpr(value: number): string {
+  const absFormatted = formatCurrency(Math.abs(value), 'NPR')
+  if (value > 0) return `+${absFormatted}`
+  if (value < 0) return `-${absFormatted}`
+  return absFormatted
+}
+
 export default function PettyCashPage() {
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<'all' | PettyCashType>('all')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [periodPreset, setPeriodPreset] = useState<'all' | 'this_month' | 'last_month' | 'custom'>('all')
   const [includeVoided, setIncludeVoided] = useState(true)
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -121,6 +129,30 @@ export default function PettyCashPage() {
     [parsedPreview]
   )
   const invalidImportRows = parsedPreview.filter((r) => !r.valid)
+  const previewTotals = useMemo(() => {
+    const cashIn = validImportRows.filter((r) => r.type === 'CASH_IN').reduce((s, r) => s + r.amount, 0)
+    const cashOut = validImportRows.filter((r) => r.type === 'CASH_OUT').reduce((s, r) => s + r.amount, 0)
+    const cashInCount = validImportRows.filter((r) => r.type === 'CASH_IN').length
+    const cashOutCount = validImportRows.filter((r) => r.type === 'CASH_OUT').length
+    return { cashIn, cashOut, net: cashIn - cashOut, cashInCount, cashOutCount }
+  }, [validImportRows])
+
+  const handlePeriodPresetChange = (preset: 'all' | 'this_month' | 'last_month' | 'custom') => {
+    setPeriodPreset(preset)
+    if (preset === 'all') {
+      setFromDate('')
+      setToDate('')
+    } else if (preset === 'this_month') {
+      setFromDate(dayjs().startOf('month').format('YYYY-MM-DD'))
+      setToDate(dayjs().endOf('month').format('YYYY-MM-DD'))
+    } else if (preset === 'last_month') {
+      const last = dayjs().subtract(1, 'month')
+      setFromDate(last.startOf('month').format('YYYY-MM-DD'))
+      setToDate(last.endOf('month').format('YYYY-MM-DD'))
+    }
+  }
+
+  const isPeriodFiltered = Boolean(fromDate || toDate)
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -220,15 +252,30 @@ export default function PettyCashPage() {
           onClick={() => setTypeFilter('all')}
           className={cn(
             'rounded-xl border border-border bg-card p-4 text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
-            typeFilter === 'all' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+            typeFilter === 'all' && 'ring-2 ring-primary border-primary bg-primary/[0.03]',
+            summary.netBalance < 0 && 'border-rose-300/70 dark:border-rose-900/60'
           )}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground font-medium">Current Balance</p>
-            <Wallet className="size-4 text-primary" />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground font-medium">
+              {isPeriodFiltered ? 'Period Net Balance' : 'Current Balance'}
+            </p>
+            {summary.netBalance < 0 ? (
+              <Badge variant="danger" className="text-[10px]">Deficit</Badge>
+            ) : summary.netBalance > 0 ? (
+              <Badge variant="success" className="text-[10px]">Surplus</Badge>
+            ) : (
+              <Wallet className="size-4 text-primary" />
+            )}
           </div>
-          <p className="mt-1 text-2xl font-bold font-tabular">
-            {formatCurrency(summary.netBalance, 'NPR')}
+          <p
+            className={cn(
+              'mt-1 text-2xl font-bold font-tabular',
+              summary.netBalance > 0 && 'text-emerald-600 dark:text-emerald-400',
+              summary.netBalance < 0 && 'text-rose-600 dark:text-rose-400'
+            )}
+          >
+            {formatSignedNpr(summary.netBalance)}
           </p>
           <p className="text-[11px] text-muted-foreground mt-0.5">
             {summary.activeCount} active · {summary.voidedCount} voided
@@ -244,7 +291,9 @@ export default function PettyCashPage() {
           )}
         >
           <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground font-medium">Total Cash In</p>
+            <p className="text-xs text-muted-foreground font-medium">
+              {isPeriodFiltered ? 'Period Cash In' : 'Total Cash In'}
+            </p>
             <ArrowDownLeft className="size-4 text-emerald-600" />
           </div>
           <p className="mt-1 text-2xl font-bold font-tabular text-emerald-600 dark:text-emerald-400">
@@ -264,7 +313,9 @@ export default function PettyCashPage() {
           )}
         >
           <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground font-medium">Total Cash Out</p>
+            <p className="text-xs text-muted-foreground font-medium">
+              {isPeriodFiltered ? 'Period Cash Out' : 'Total Cash Out'}
+            </p>
             <ArrowUpRight className="size-4 text-rose-600" />
           </div>
           <p className="mt-1 text-2xl font-bold font-tabular text-rose-600 dark:text-rose-400">
@@ -315,8 +366,33 @@ export default function PettyCashPage() {
             ))}
           </SelectContent>
         </Select>
-        <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-[150px]" />
-        <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-[150px]" />
+        <Select value={periodPreset} onValueChange={(v) => handlePeriodPresetChange(v as any)}>
+          <SelectTrigger className="w-[140px]"><SelectValue placeholder="Period" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Time</SelectItem>
+            <SelectItem value="this_month">This Month</SelectItem>
+            <SelectItem value="last_month">Last Month</SelectItem>
+            <SelectItem value="custom">Custom Range</SelectItem>
+          </SelectContent>
+        </Select>
+        <Input
+          type="date"
+          value={fromDate}
+          onChange={(e) => {
+            setFromDate(e.target.value)
+            setPeriodPreset(e.target.value || toDate ? 'custom' : 'all')
+          }}
+          className="w-[150px]"
+        />
+        <Input
+          type="date"
+          value={toDate}
+          onChange={(e) => {
+            setToDate(e.target.value)
+            setPeriodPreset(fromDate || e.target.value ? 'custom' : 'all')
+          }}
+          className="w-[150px]"
+        />
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
           <input
             type="checkbox"
@@ -390,8 +466,17 @@ export default function PettyCashPage() {
                     >
                       {e.type === 'CASH_IN' ? '+' : '-'}{formatCurrency(e.amount, 'NPR')}
                     </td>
-                    <td className="px-4 py-3 text-right font-tabular text-xs text-muted-foreground">
-                      {formatCurrency(e.runningBalance ?? 0, 'NPR')}
+                    <td
+                      className={cn(
+                        'px-4 py-3 text-right font-tabular text-xs font-medium',
+                        (e.runningBalance ?? 0) < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : (e.runningBalance ?? 0) > 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-muted-foreground'
+                      )}
+                    >
+                      {formatSignedNpr(e.runningBalance ?? 0)}
                     </td>
                     <td className="px-4 py-3 text-right">
                       {e.isVoided ? (
@@ -585,6 +670,34 @@ export default function PettyCashPage() {
                     Row {r.lineNumber}: {r.error}
                   </p>
                 ))}
+                {validImportRows.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 rounded-md border border-border bg-muted/30 p-2 text-[11px]">
+                    <div>
+                      <p className="text-muted-foreground">Cash In ({previewTotals.cashInCount})</p>
+                      <p className="font-semibold font-tabular text-emerald-600 dark:text-emerald-400">
+                        +{formatCurrency(previewTotals.cashIn, 'NPR')}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Cash Out ({previewTotals.cashOutCount})</p>
+                      <p className="font-semibold font-tabular text-rose-600 dark:text-rose-400">
+                        -{formatCurrency(previewTotals.cashOut, 'NPR')}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Net Balance</p>
+                      <p
+                        className={cn(
+                          'font-semibold font-tabular',
+                          previewTotals.net > 0 && 'text-emerald-600 dark:text-emerald-400',
+                          previewTotals.net < 0 && 'text-rose-600 dark:text-rose-400'
+                        )}
+                      >
+                        {formatSignedNpr(previewTotals.net)}
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {validImportRows.length > 0 && (
                   <div className="max-h-44 overflow-y-auto rounded-md border border-border">
                     <table className="w-full text-[11px]">

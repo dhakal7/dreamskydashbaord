@@ -56,6 +56,30 @@ describe('Phase 4: Petty Cash CSV/TSV Import Parser', () => {
     expect(rows[5].valid).toBe(false)
     expect(rows[5].error).toMatch(/at least 5 columns/)
   })
+
+  it('parses pasted accounting ledger with Receipts (NPR) vs Expenses (NPR) into accurate Cash In, Cash Out, and negative net balance', () => {
+    const pasted = [
+      'S.N.\tDate\tParticulars\tCategory\tBill / Receipt No.\tReceipts (NPR)\tExpenses (NPR)\tBalance (NPR)',
+      '1\t21-Sep-2026\tOpening cash received\tReceipt\t\t10,000\t\t10,000',
+      '2\t25-Sep-2026\tOffice supplies\tOffice Supplies\t235\t\t14,000\t(4,000)',
+      '3\t02-Oct-2026\tCash replenishment\tReceipt\t\t16,000\t\t12,000',
+      '4\t13-Oct-2026\tStaff lunch & utilities\tFood\t587\t\t15,000\t(3,000)',
+      '\t\tTOTAL\t\t\t26,000\t29,000\t(3,000)',
+    ].join('\n')
+
+    const rows = parsePettyCashCsv(pasted)
+    expect(rows).toHaveLength(4)
+    expect(rows.every((r) => r.valid)).toBe(true)
+
+    const cashIn = rows.filter((r) => r.entry?.type === 'CASH_IN').reduce((s, r) => s + (r.entry?.amount ?? 0), 0)
+    const cashOut = rows.filter((r) => r.entry?.type === 'CASH_OUT').reduce((s, r) => s + (r.entry?.amount ?? 0), 0)
+    expect(cashIn).toBe(26000)
+    expect(cashOut).toBe(29000)
+    expect(cashIn - cashOut).toBe(-3000)
+    expect(rows[0].entry?.entryDate).toBe('2026-09-21')
+    expect(rows[1].entry?.referenceNo).toBe('235')
+    expect(rows[3].entry?.entryDate).toBe('2026-10-13')
+  })
 })
 
 describe('Phase 4: Test Booking Receipt HTML', () => {
