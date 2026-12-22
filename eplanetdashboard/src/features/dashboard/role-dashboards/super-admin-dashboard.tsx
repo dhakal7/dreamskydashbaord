@@ -11,6 +11,7 @@ import { useSuperAdminStats } from '../hooks/use-dashboard-stats'
 import { ClassEnrollmentPanel } from '../components/class-enrollment-panel'
 import { ClassAttendanceWidget } from '../components/class-attendance-widget'
 import { AdminMonitoringPanel } from '../components/admin-monitoring-panel'
+import { DocumentExpiryAlertsCard } from '../components/document-expiry-alerts-card'
 import { PublicWebsiteVisibilityCard } from '@/features/settings/components/public-website-visibility-card'
 import { useAuthStore } from '@/store/auth-store'
 import { isMockMode } from '@/lib/api-client'
@@ -49,6 +50,8 @@ export function SuperAdminDashboard() {
           </Button>
         }
       />
+
+      <DocumentExpiryAlertsCard />
 
       {!isMockMode() && isError && (
         <Card className="p-4 border-destructive/40 bg-destructive/5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

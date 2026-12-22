@@ -157,6 +157,12 @@ test("visa checklist defaults to 0% unchecked, locks outside PREPARING, preserve
     );
     assert.equal(complete.progress, 100);
 
+    // Mock verified NOC & Passport so the Phase 2 compliance gate passes for this checklist test
+    modelMethodOverrides.set("document.findMany", async () => [
+      { id: "doc-noc", studentId: "stu-1", type: "NOC", status: "VERIFIED", expiryDate: new Date("2028-01-01") },
+      { id: "doc-pass", studentId: "stu-1", type: "PASSPORT", status: "VERIFIED", expiryDate: new Date("2030-01-01") },
+    ]);
+
     const submitted = await visaService.changeStatus("vc-1", { status: "SUBMITTED" }, SUPER_ADMIN);
     assert.equal(submitted.status, "SUBMITTED");
 

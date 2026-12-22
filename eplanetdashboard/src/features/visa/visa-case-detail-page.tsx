@@ -1,9 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, ShieldAlert, ChevronRight, CheckCircle2, Clock, Circle,
-  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2, Lock, Award, AlertTriangle, RotateCcw,
+  ArrowLeft, ShieldAlert, ShieldCheck, ChevronRight, CheckCircle2, Clock, Circle,
+  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2, Lock, Award, AlertTriangle, RotateCcw, FolderKanban,
 } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -167,13 +175,31 @@ export default function VisaCaseDetailPage() {
 
   const canView = isMockMode() ? Boolean(visaCase && student) : Boolean(visaCase)
   const canManage = hasPermission(currentUser.role, 'visa.manage')
+  const isSuperAdmin = currentUser.role === 'super_admin'
+  const complianceGate = !isMockMode() ? apiVisaCase?.complianceGate : undefined
+  const isComplianceBlocked = Boolean(complianceGate && !complianceGate.canSubmit)
 
   const [refusalDialogOpen, setRefusalDialogOpen] = useState(false)
+  const [overrideDialogOpen, setOverrideDialogOpen] = useState(false)
+  const [overrideReason, setOverrideReason] = useState('')
 
-  const handleStatusChange = (newStatus: VisaStatus, refusalMeta?: { reason: string; notes: string; decisionDate?: string }) => {
+  const handleStatusChange = (
+    newStatus: VisaStatus,
+    refusalMeta?: { reason: string; notes: string; decisionDate?: string },
+    overrideMeta?: { overrideComplianceGate: boolean; overrideReason: string }
+  ) => {
     if (!visaCase) return
     if (newStatus === 'rejected' && !refusalMeta) {
       setRefusalDialogOpen(true)
+      return
+    }
+    if (newStatus === 'submitted' && isComplianceBlocked && !overrideMeta) {
+      if (isSuperAdmin) {
+        setOverrideReason('')
+        setOverrideDialogOpen(true)
+      } else {
+        toast.error('Cannot submit until NOC and Passport are verified and valid.')
+      }
       return
     }
 
@@ -191,6 +217,8 @@ export default function VisaCaseDetailPage() {
         id: visaCase.id,
         status: statusToBackend[newStatus] ?? 'PREPARING',
         refusalReason: refusalMeta ? `${refusalMeta.reason}${refusalMeta.notes ? ': ' + refusalMeta.notes : ''}` : undefined,
+        overrideComplianceGate: overrideMeta?.overrideComplianceGate,
+        overrideReason: overrideMeta?.overrideReason,
       })
     }
   }
@@ -429,13 +457,29 @@ export default function VisaCaseDetailPage() {
             {canManage && visaCase.overallStatus === 'in_progress' && (
               <Button
                 size="sm"
-                disabled={changeVisaStatusMutation.isPending || (!isMockMode() && !checklistEval.isComplete)}
+                disabled={
+                  changeVisaStatusMutation.isPending ||
+                  (!isMockMode() && !checklistEval.isComplete) ||
+                  (isComplianceBlocked && !isSuperAdmin)
+                }
                 onClick={() => handleStatusChange('submitted')}
-                title={!checklistEval.isComplete ? `${checklistEval.remainingCount} checklist item(s) remaining` : 'Submit visa application'}
+                title={
+                  !checklistEval.isComplete
+                    ? `${checklistEval.remainingCount} checklist item(s) remaining`
+                    : isComplianceBlocked
+                      ? isSuperAdmin
+                        ? 'Compliance gate blocked — click to submit with audited Super Admin override'
+                        : 'NOC & Passport must be verified and valid before submission'
+                      : 'Submit visa application'
+                }
               >
-                {checklistEval.isComplete
-                  ? 'Mark as Submitted'
-                  : `Mark as Submitted (${checklistEval.remainingCount} left)`}
+                {!checklistEval.isComplete
+                  ? `Mark as Submitted (${checklistEval.remainingCount} left)`
+                  : isComplianceBlocked
+                    ? isSuperAdmin
+                      ? 'Submit (Override Gate)'
+                      : 'Blocked: Verify NOC & Passport'
+                    : 'Mark as Submitted'}
               </Button>
             )}
             {canManage && visaCase.overallStatus === 'submitted' && (
@@ -475,6 +519,98 @@ export default function VisaCaseDetailPage() {
           )}
         </div>
       </Card>
+
+      {/* Compliance & NOC Verification Gate Panel */}
+      {complianceGate && (
+        <Card
+          className={cn(
+            'p-4 border-l-4 shadow-sm',
+            complianceGate.canSubmit
+              ? 'border-l-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/15'
+              : 'border-l-amber-500 bg-amber-50/50 dark:bg-amber-950/20'
+          )}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {complianceGate.canSubmit ? (
+                <ShieldCheck className="size-5 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <ShieldAlert className="size-5 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  NOC &amp; Compliance Verification Gate
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {complianceGate.canSubmit
+                    ? 'Both NOC and Passport are verified and valid. Ready for embassy submission once checklist reaches 100%.'
+                    : 'Hard gate active: both NOC and Passport must be Verified and non-expired before moving to Submitted.'}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant={
+                      complianceGate.noc.status === 'VERIFIED'
+                        ? 'success'
+                        : complianceGate.noc.status === 'PENDING'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                    className="text-[11px]"
+                  >
+                    NOC: {complianceGate.noc.status}
+                  </Badge>
+                  <Badge
+                    variant={
+                      complianceGate.passport.status === 'VERIFIED'
+                        ? 'success'
+                        : complianceGate.passport.status === 'PENDING'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                    className="text-[11px]"
+                  >
+                    Passport: {complianceGate.passport.status}
+                  </Badge>
+                  <Badge
+                    variant={
+                      complianceGate.englishTest.status === 'VERIFIED'
+                        ? 'success'
+                        : complianceGate.englishTest.status === 'MISSING'
+                          ? 'slate'
+                          : 'warning'
+                    }
+                    className="text-[11px]"
+                  >
+                    English Test: {complianceGate.englishTest.status}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {visaCase.studentId && (
+                <Button size="sm" variant="outline" asChild className="gap-1.5 text-xs">
+                  <Link to={`/students/${visaCase.studentId}?tab=documents`}>
+                    <FolderKanban className="size-3.5" /> Open Student Documents
+                  </Link>
+                </Button>
+              )}
+              {isSuperAdmin && isComplianceBlocked && visaCase.overallStatus === 'in_progress' && checklistEval.isComplete && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="text-xs"
+                  onClick={() => {
+                    setOverrideReason('')
+                    setOverrideDialogOpen(true)
+                  }}
+                >
+                  Super Admin Override
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Stepper Card */}
       <Card className="p-6 md:p-8 border-border/70 shadow-sm bg-card/60 backdrop-blur">
@@ -678,6 +814,62 @@ export default function VisaCaseDetailPage() {
         onConfirm={handleConfirmRefusal}
         isSubmitting={changeVisaStatusMutation.isPending}
       />
+
+      {/* Super Admin Audited Compliance Gate Override Dialog */}
+      <Dialog open={overrideDialogOpen} onOpenChange={setOverrideDialogOpen}>
+        <DialogContent className="max-w-md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!overrideReason.trim()) return
+              handleStatusChange('submitted', undefined, {
+                overrideComplianceGate: true,
+                overrideReason: overrideReason.trim(),
+              })
+              setOverrideDialogOpen(false)
+              setOverrideReason('')
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+                <ShieldAlert className="size-4" />
+                Super Admin Compliance Override
+              </DialogTitle>
+              <DialogDescription>
+                Bypassing the mandatory NOC / Passport gate will be permanently recorded in the Audit Log. Use only for approved edge cases (e.g., onshore transfers where Nepal MoEST NOC does not apply).
+              </DialogDescription>
+            </DialogHeader>
+            {complianceGate && complianceGate.blockers.length > 0 && (
+              <div className="my-2 rounded-md border border-amber-300 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 text-xs text-amber-900 dark:text-amber-300 space-y-1">
+                {complianceGate.blockers.map((b, i) => (
+                  <p key={i}>• {b}</p>
+                ))}
+              </div>
+            )}
+            <div className="py-2">
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                Mandatory Override Reason *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="e.g. Onshore Australia transfer — Nepal MoEST NOC not required"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOverrideDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={!overrideReason.trim() || changeVisaStatusMutation.isPending}>
+                Confirm Override &amp; Submit
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

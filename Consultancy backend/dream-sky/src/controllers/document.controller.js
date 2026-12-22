@@ -1,4 +1,5 @@
 const documentService = require("../services/document.service");
+const documentExpiryService = require("../services/document-expiry.service");
 const { sendSuccess, sendCreated } = require("../utils/response.util");
 const { validateUpload, validateVerify, validateReview } = require("../validators/document.validator");
 
@@ -50,6 +51,16 @@ const listProfiles = async (req, res, next) => {
     try {
         const profiles = await documentService.listStudentProfiles(req.query, req.user);
         sendSuccess(res, { data: profiles });
+    } catch (err) {
+        next(err);
+    }
+};
+
+const getExpiryAlerts = async (req, res, next) => {
+    try {
+        documentExpiryService.maybeRunThrottledExpirySweep();
+        const result = await documentExpiryService.getDocumentExpiryAlerts(req.user);
+        sendSuccess(res, { data: result });
     } catch (err) {
         next(err);
     }
@@ -136,6 +147,7 @@ module.exports = {
     review,
     getHistory,
     listProfiles,
+    getExpiryAlerts,
     getOne,
     list,
     download,

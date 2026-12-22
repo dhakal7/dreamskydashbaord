@@ -103,9 +103,23 @@ export function useUpdateVisaChecklist() {
 export function useChangeVisaStatus() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, status, refusalReason, notes }: { id: string; status: string; refusalReason?: string; notes?: string }) => {
+    mutationFn: ({
+      id,
+      status,
+      refusalReason,
+      notes,
+      overrideComplianceGate,
+      overrideReason,
+    }: {
+      id: string
+      status: string
+      refusalReason?: string
+      notes?: string
+      overrideComplianceGate?: boolean
+      overrideReason?: string
+    }) => {
       if (isMockMode()) return Promise.resolve(null as never)
-      return visaApi.changeStatus(id, status, { refusalReason, notes })
+      return visaApi.changeStatus(id, status, { refusalReason, notes, overrideComplianceGate, overrideReason })
     },
     onSuccess: (_d, { id }) => {
       qc.invalidateQueries({ queryKey: visaKeys.detail(id) })

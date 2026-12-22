@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { Download, CheckCircle2, AlertTriangle, Send, AlertCircle, RefreshCw, Mail, MessageSquare, Copy } from 'lucide-react'
+import { Download, CheckCircle2, AlertTriangle, Send, AlertCircle, RefreshCw, Mail, MessageSquare, Copy, XCircle, Replace, ShieldCheck, CalendarClock } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -22,10 +22,12 @@ import { useRemindersStore } from '@/features/documents/reminders-store'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { isMockMode } from '@/lib/api-client'
-import { useDocuments, useDownloadDocument } from '@/hooks/use-documents'
+import { useDocuments, useDownloadDocument, useVerifyDocument, useRejectDocument, useReplaceDocument } from '@/hooks/use-documents'
 import { notificationApi } from '@/api/notification-api'
 import { followUpApi } from '@/api/followup-api'
 import { buildMissingDocsMessage, evaluateDocumentChecklist } from '@/features/students/lib/document-checklist'
+import { getDocumentExpiryBadge, getNocComplianceStatus } from '@/features/documents/lib/document-expiry'
+import { Input } from '@/components/ui/input'
 import type { Student, DocumentType, StudentDocument } from '@/types'
 
 dayjs.extend(relativeTime)
@@ -57,6 +59,21 @@ export function DocumentsTab({ student }: { student: Student }) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const { reminders, sendReminder } = useRemindersStore()
   const downloadDoc = useDownloadDocument()
+  const verifyMutation = useVerifyDocument()
+  const rejectMutation = useRejectDocument()
+  const replaceMutation = useReplaceDocument()
+
+  const canVerifyOrReject =
+    currentUser.role === 'super_admin' ||
+    currentUser.role === 'branch_admin' ||
+    currentUser.role === 'counselor'
+
+  const [rejectTarget, setRejectTarget] = useState<StudentDocument | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [replaceTarget, setReplaceTarget] = useState<StudentDocument | null>(null)
+  const [replaceFile, setReplaceFile] = useState<File | null>(null)
+  const [replaceExpiryDate, setReplaceExpiryDate] = useState('')
+  const [replaceDocNumber, setReplaceDocNumber] = useState('')
 
   const [requestOpen, setRequestOpen] = useState(false)
   const [selectedDocLabels, setSelectedDocLabels] = useState<string[]>([])
@@ -95,10 +112,33 @@ export function DocumentsTab({ student }: { student: Student }) {
       status: (d.status || 'pending').toLowerCase() as any,
       reviewComment: d.reviewComment,
       reviewedAt: d.reviewedAt,
+      verifiedBy: d.verifiedBy
+        ? (typeof d.verifiedBy === 'string'
+            ? d.verifiedBy
+            : `${d.verifiedBy.firstName || ''} ${d.verifiedBy.lastName || ''}`.trim() || undefined)
+        : undefined,
+      verifiedAt: d.verifiedAt || null,
+      statusUpdatedBy: d.statusUpdatedBy
+        ? (typeof d.statusUpdatedBy === 'string'
+            ? d.statusUpdatedBy
+            : `${d.statusUpdatedBy.firstName || ''} ${d.statusUpdatedBy.lastName || ''}`.trim() || undefined)
+        : undefined,
+      rejectionReason: d.rejectionReason || null,
+      issueDate: d.issueDate || null,
+      expiryDate: d.expiryDate || null,
+      documentNumber: d.documentNumber || null,
     }))
   }, [mockMode, mockDocs, apiDocsData, student.id, student.name])
 
   const checklist = useMemo(() => evaluateDocumentChecklist(studentDocs), [studentDocs])
+  const nocState = useMemo(() => getNocComplianceStatus(studentDocs as any), [studentDocs])
+  const nocBadgeMeta: Record<string, { label: string; variant: 'success' | 'warning' | 'danger' | 'slate' }> = {
+    verified: { label: 'NOC Verified', variant: 'success' },
+    pending: { label: 'NOC Pending', variant: 'warning' },
+    rejected: { label: 'NOC Rejected', variant: 'danger' },
+    expired: { label: 'NOC Expired', variant: 'danger' },
+    missing: { label: 'NOC Missing', variant: 'slate' },
+  }
 
   if (!mockMode && isLoading) {
     return (
@@ -240,6 +280,10 @@ export function DocumentsTab({ student }: { student: Student }) {
               <Badge variant="success" className="text-[10px] py-0">
                 {checklist.verifiedCount} Verified
               </Badge>
+              <Badge variant={nocBadgeMeta[nocState].variant} className="text-[10px] py-0 gap-1">
+                <ShieldCheck className="size-3" />
+                {nocBadgeMeta[nocState].label}
+              </Badge>
               {checklist.missingCount > 0 && (
                 <Badge variant="warning" className="text-[10px] py-0">
                   {checklist.missingCount} Pending
@@ -346,11 +390,37 @@ export function DocumentsTab({ student }: { student: Student }) {
               </tr>
             </thead>
             <tbody>
-              {studentDocs.map((doc) => (
+              {studentDocs.map((doc) => {
+                const docAny = doc as any
+                const expiryBadge = getDocumentExpiryBadge(docAny.expiryDate, doc.type)
+                return (
                 <tr key={doc.id} className="border-b border-border/70 last:border-0 hover:bg-accent/50">
-                  <td className="whitespace-nowrap px-3.5 py-2.5">
-                    <p className="text-[13px] font-medium">{doc.fileName}</p>
+                  <td className="px-3.5 py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-[13px] font-medium">{doc.customName || doc.fileName}</p>
+                      {docAny.documentNumber && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                          Doc #: {docAny.documentNumber}
+                        </span>
+                      )}
+                      {expiryBadge && (
+                        <Badge variant={expiryBadge.variant} className="text-[10px] py-0 gap-1">
+                          <CalendarClock className="size-3" />
+                          {expiryBadge.label}
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground capitalize">{doc.type.replace(/_/g, ' ')} (v{doc.version})</p>
+                    {doc.status === 'verified' && (docAny.verifiedBy || docAny.verifiedAt) && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        Verified{docAny.verifiedBy ? ` by ${docAny.verifiedBy}` : ''}{docAny.verifiedAt ? ` on ${dayjs(docAny.verifiedAt).format('MMM D, YYYY')}` : ''}
+                      </p>
+                    )}
+                    {doc.status === 'rejected' && (
+                      <p className="text-[11px] text-rose-700 dark:text-rose-400 mt-0.5">
+                        Rejected{docAny.statusUpdatedBy ? ` by ${docAny.statusUpdatedBy}` : ''}: &ldquo;{docAny.rejectionReason || 'No reason recorded'}&rdquo;
+                      </p>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3.5 py-2.5 text-xs text-muted-foreground">
                     {doc.fileSizeKb < 1024 ? `${doc.fileSizeKb} KB` : `${(doc.fileSizeKb / 1024).toFixed(1)} MB`}
@@ -363,18 +433,64 @@ export function DocumentsTab({ student }: { student: Student }) {
                     <p className="text-[11px] text-muted-foreground">by {doc.uploadedBy}</p>
                   </td>
                   <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      title="Download document"
-                      onClick={() => downloadDoc(doc.id, doc.fileName)}
-                    >
-                      <Download className="size-4" />
-                    </Button>
+                    <div className="inline-flex items-center gap-1">
+                      {!mockMode && canVerifyOrReject && doc.status !== 'verified' && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                          title="Verify document"
+                          disabled={verifyMutation.isPending}
+                          onClick={() => verifyMutation.mutate({ id: doc.id })}
+                        >
+                          <CheckCircle2 className="size-4" />
+                        </Button>
+                      )}
+                      {!mockMode && canVerifyOrReject && doc.status !== 'rejected' && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          title="Reject document"
+                          disabled={rejectMutation.isPending}
+                          onClick={() => {
+                            setRejectTarget(doc)
+                            setRejectReason('')
+                          }}
+                        >
+                          <XCircle className="size-4" />
+                        </Button>
+                      )}
+                      {!mockMode && doc.status === 'rejected' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] gap-1"
+                          title="Re-upload replacement"
+                          onClick={() => {
+                            setReplaceTarget(doc)
+                            setReplaceFile(null)
+                            setReplaceExpiryDate('')
+                            setReplaceDocNumber(docAny.documentNumber || '')
+                          }}
+                        >
+                          <Replace className="size-3" /> Re-upload
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        title="Download document"
+                        onClick={() => downloadDoc(doc.id, doc.fileName)}
+                      >
+                        <Download className="size-4" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -451,6 +567,110 @@ export function DocumentsTab({ student }: { student: Student }) {
               {isSendingEmail ? 'Sending...' : 'Send Email'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Document Dialog */}
+      <Dialog open={Boolean(rejectTarget)} onOpenChange={(o) => !o && setRejectTarget(null)}>
+        <DialogContent className="max-w-md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!rejectTarget || !rejectReason.trim()) return
+              rejectMutation.mutate(
+                { id: rejectTarget.id, rejectionReason: rejectReason.trim() },
+                {
+                  onSuccess: () => {
+                    setRejectTarget(null)
+                    setRejectReason('')
+                  },
+                }
+              )
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle className="text-rose-700 dark:text-rose-400">Reject Document</DialogTitle>
+              <DialogDescription>
+                Enter a mandatory rejection reason for <strong>{rejectTarget?.customName || rejectTarget?.fileName}</strong>.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="py-3">
+              <textarea
+                rows={3}
+                required
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. Blurry scan, expired document, or missing seal"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRejectTarget(null)}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={!rejectReason.trim() || rejectMutation.isPending}>
+                {rejectMutation.isPending ? 'Rejecting...' : 'Confirm Reject'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Re-upload Replacement Dialog */}
+      <Dialog open={Boolean(replaceTarget)} onOpenChange={(o) => !o && setReplaceTarget(null)}>
+        <DialogContent className="max-w-md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!replaceTarget || !replaceFile) return
+              replaceMutation.mutate(
+                {
+                  id: replaceTarget.id,
+                  body: {
+                    file: replaceFile,
+                    documentNumber: replaceDocNumber.trim() || undefined,
+                    expiryDate: replaceExpiryDate || undefined,
+                  },
+                },
+                {
+                  onSuccess: () => {
+                    setReplaceTarget(null)
+                    setReplaceFile(null)
+                  },
+                }
+              )
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Re-upload Replacement Document</DialogTitle>
+              <DialogDescription>
+                Creates a new version of <strong>{replaceTarget?.customName || replaceTarget?.fileName}</strong> while keeping the previous rejected version in history.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-3">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => setReplaceFile(e.target.files?.[0] || null)}
+                className="block w-full text-xs text-muted-foreground"
+                required
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Doc / Ref No.</label>
+                  <Input value={replaceDocNumber} onChange={(e) => setReplaceDocNumber(e.target.value)} className="h-8 text-xs" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Expiry Date</label>
+                  <Input type="date" value={replaceExpiryDate} onChange={(e) => setReplaceExpiryDate(e.target.value)} className="h-8 text-xs" />
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReplaceTarget(null)}>Cancel</Button>
+              <Button type="submit" disabled={!replaceFile || replaceMutation.isPending}>
+                {replaceMutation.isPending ? 'Uploading...' : 'Upload Replacement'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

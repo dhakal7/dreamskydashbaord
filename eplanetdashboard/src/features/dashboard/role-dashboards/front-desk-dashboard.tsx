@@ -8,6 +8,7 @@ import { RoleStatCards } from './shared'
 import { TodaysAppointmentsPanel, UpcomingFollowUpsPanel } from '../components/panels'
 import { TodaysActionQueuePanel } from '../components/todays-action-queue-panel'
 import { FrontDeskClassAlertsPanel } from '../components/front-desk-class-alerts-panel'
+import { DocumentExpiryAlertsCard } from '../components/document-expiry-alerts-card'
 import { useFrontDeskStats, ZERO_FRONT_DESK } from '../hooks/use-dashboard-stats'
 import { AppointmentDialog } from '@/features/appointments/components/appointment-dialog'
 import { LeadFormDialog } from '@/features/leads/components/lead-form-dialog'
@@ -65,6 +66,8 @@ export function FrontDeskDashboard() {
           </div>
         }
       />
+
+      <DocumentExpiryAlertsCard />
 
       {isError && !isMock && (
         <div className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">

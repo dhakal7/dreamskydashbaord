@@ -32,6 +32,7 @@ export const DOCUMENT_CHECKLIST_ITEMS: DocumentChecklistItem[] = [
   { key: 'sop', label: 'Statement of Purpose (SOP)', matchTypes: ['sop'] },
   { key: 'recommendation', label: 'Recommendation Letter', matchTypes: ['recommendation'] },
   { key: 'offer_letter', label: 'Offer Letter / COE', matchTypes: ['offer_letter', 'coe'] },
+  { key: 'noc', label: 'NOC (No Objection Certificate)', matchTypes: ['noc'] },
   { key: 'visa_letter', label: 'Visa Documents', matchTypes: ['visa_letter', 'visa', 'visa_application', 'visa_documents'] },
 ]
 

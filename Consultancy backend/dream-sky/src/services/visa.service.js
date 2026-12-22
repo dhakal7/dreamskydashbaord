@@ -115,7 +115,132 @@ const computeVisaProgress = (checklist, status, hasPersistedChecklist) => {
     return Math.round((resolved / checklist.length) * 100);
 };
 
-const formatVisaCase = (vc) => {
+const COMPLIANCE_DOC_TYPES = Object.freeze([
+    "NOC",
+    "PASSPORT",
+    "IELTS",
+    "PTE",
+    "TOEFL",
+    "DUOLINGO",
+    "ENGLISH_TEST",
+]);
+
+const ENGLISH_TEST_DOC_TYPES = new Set(["IELTS", "PTE", "TOEFL", "DUOLINGO", "ENGLISH_TEST"]);
+
+function evaluateDocRequirement(matchingDocs, now = new Date()) {
+    if (!Array.isArray(matchingDocs) || matchingDocs.length === 0) {
+        return { status: "MISSING", documentId: null, expiryDate: null, documentNumber: null };
+    }
+    const nowMs = now.getTime();
+    const validVerified = matchingDocs.find(
+        (d) =>
+            String(d.status || "").toUpperCase() === "VERIFIED" &&
+            (!d.expiryDate || new Date(d.expiryDate).getTime() > nowMs)
+    );
+    if (validVerified) {
+        return {
+            status: "VERIFIED",
+            documentId: validVerified.id,
+            expiryDate: validVerified.expiryDate || null,
+            documentNumber: validVerified.documentNumber || null,
+        };
+    }
+    const expiredDoc = matchingDocs.find(
+        (d) => d.expiryDate && new Date(d.expiryDate).getTime() <= nowMs
+    );
+    if (expiredDoc) {
+        return {
+            status: "EXPIRED",
+            documentId: expiredDoc.id,
+            expiryDate: expiredDoc.expiryDate,
+            documentNumber: expiredDoc.documentNumber || null,
+        };
+    }
+    const rejectedDoc = matchingDocs.find((d) => String(d.status || "").toUpperCase() === "REJECTED");
+    if (rejectedDoc) {
+        return {
+            status: "REJECTED",
+            documentId: rejectedDoc.id,
+            expiryDate: rejectedDoc.expiryDate || null,
+            documentNumber: rejectedDoc.documentNumber || null,
+        };
+    }
+    const first = matchingDocs[0];
+    return {
+        status: "PENDING",
+        documentId: first.id,
+        expiryDate: first.expiryDate || null,
+        documentNumber: first.documentNumber || null,
+    };
+}
+
+function buildComplianceGateFromDocs(docs = [], now = new Date()) {
+    const nocDocs = docs.filter((d) => String(d.type || "").toUpperCase() === "NOC");
+    const passportDocs = docs.filter((d) => String(d.type || "").toUpperCase() === "PASSPORT");
+    const englishDocs = docs.filter((d) => ENGLISH_TEST_DOC_TYPES.has(String(d.type || "").toUpperCase()));
+
+    const noc = evaluateDocRequirement(nocDocs, now);
+    const passport = evaluateDocRequirement(passportDocs, now);
+    const englishTest = evaluateDocRequirement(englishDocs, now);
+
+    const blockers = [];
+    if (noc.status !== "VERIFIED") {
+        blockers.push(
+            noc.status === "MISSING"
+                ? "NOC (No Objection Certificate) has not been uploaded."
+                : noc.status === "EXPIRED"
+                  ? "NOC (No Objection Certificate) is expired."
+                  : noc.status === "REJECTED"
+                    ? "NOC (No Objection Certificate) was rejected and must be re-uploaded and verified."
+                    : "NOC (No Objection Certificate) is pending verification."
+        );
+    }
+    if (passport.status !== "VERIFIED") {
+        blockers.push(
+            passport.status === "MISSING"
+                ? "Passport has not been uploaded."
+                : passport.status === "EXPIRED"
+                  ? "Passport is expired."
+                  : passport.status === "REJECTED"
+                    ? "Passport was rejected and must be re-uploaded and verified."
+                    : "Passport is pending verification."
+        );
+    }
+
+    return {
+        canSubmit: noc.status === "VERIFIED" && passport.status === "VERIFIED",
+        noc,
+        passport,
+        englishTest,
+        blockers,
+    };
+}
+
+async function evaluateVisaComplianceGate(studentId, options = {}) {
+    const db = options.prismaClient || prisma;
+    const now = options.now ? new Date(options.now) : new Date();
+    if (!studentId || !db.document || typeof db.document.findMany !== "function") {
+        return buildComplianceGateFromDocs([], now);
+    }
+    const docs = await db.document.findMany({
+        where: {
+            studentId,
+            type: { in: COMPLIANCE_DOC_TYPES },
+        },
+        select: {
+            id: true,
+            studentId: true,
+            type: true,
+            status: true,
+            expiryDate: true,
+            documentNumber: true,
+        },
+        orderBy: { updatedAt: "desc" },
+    });
+    return buildComplianceGateFromDocs(docs, now);
+}
+
+const formatVisaCase = (vc, complianceGate = undefined) => {
     if (!vc) return null;
     const hasPersistedChecklist = Array.isArray(vc.checklist) && vc.checklist.length > 0;
     const checklist = normalizeVisaChecklist(vc.checklist);
@@ -125,6 +250,7 @@ const formatVisaCase = (vc) => {
         checklist,
         progress: computeVisaProgress(checklist, vc.status, hasPersistedChecklist),
         refusalReason: typeof vc.refusalReason === "string" && vc.refusalReason.trim() ? vc.refusalReason.trim() : null,
+        ...(complianceGate !== undefined ? { complianceGate } : {}),
     };
 };
 
@@ -384,7 +510,9 @@ const getVisaCaseById = async (id, currentUser = null) => {
     } catch {
         throw AppError.notFound("Visa case not found.", "VISA_CASE_NOT_FOUND");
     }
-    return formatVisaCase(vc);
+    const studentId = vc.application?.student?.id;
+    const complianceGate = await evaluateVisaComplianceGate(studentId);
+    return formatVisaCase(vc, complianceGate);
 };
 
 const buildVisaScopeWhere = (currentUser = null, existingApplicationFilter = undefined) => {
@@ -484,8 +612,39 @@ const listVisaCases = async (query = {}, currentUser = null) => {
         prisma.visaCase.count({ where }),
     ]);
 
+    // Batch-load compliance documents for all listed students in a single query (zero N+1)
+    const studentIds = Array.from(
+        new Set(visaCases.map((vc) => vc.application?.student?.id).filter(Boolean))
+    );
+    const docsByStudent = new Map();
+    if (studentIds.length > 0 && prisma.document && typeof prisma.document.findMany === "function") {
+        const complianceDocs = await prisma.document.findMany({
+            where: {
+                studentId: { in: studentIds },
+                type: { in: COMPLIANCE_DOC_TYPES },
+            },
+            select: {
+                id: true,
+                studentId: true,
+                type: true,
+                status: true,
+                expiryDate: true,
+                documentNumber: true,
+            },
+            orderBy: { updatedAt: "desc" },
+        }).catch(() => []);
+        for (const d of complianceDocs) {
+            if (!docsByStudent.has(d.studentId)) docsByStudent.set(d.studentId, []);
+            docsByStudent.get(d.studentId).push(d);
+        }
+    }
+
     return {
-        visaCases: visaCases.map(formatVisaCase),
+        visaCases: visaCases.map((vc) => {
+            const sid = vc.application?.student?.id;
+            const gate = sid ? buildComplianceGateFromDocs(docsByStudent.get(sid) || []) : undefined;
+            return formatVisaCase(vc, gate);
+        }),
         pagination: { page: pageNum, limit: pageSize, total, totalPages: Math.ceil(total / pageSize) },
     };
 };
@@ -568,7 +727,11 @@ const updateVisaChecklist = async (id, checklistInput, currentUser = null) => {
 };
 
 // ─── CHANGE STATUS ────────────────────────────────────────────────────────────
-const changeStatus = async (id, { status, refusalReason }, currentUser = null) => {
+const changeStatus = async (
+    id,
+    { status, refusalReason, overrideComplianceGate, overrideReason },
+    currentUser = null
+) => {
     const existing = await prisma.visaCase.findUnique({
         where: { id },
         include: includeRelations,
@@ -587,7 +750,9 @@ const changeStatus = async (id, { status, refusalReason }, currentUser = null) =
             "INVALID_STATUS_TRANSITION"
         );
 
-    // 100% manual checklist gate before submitting from In Progress / Resubmitting
+    let complianceOverrideAudit = null;
+
+    // 100% manual checklist gate + Mandatory NOC & Passport compliance gate before submitting
     if (status === "SUBMITTED" && (existing.status === "PREPARING" || existing.status === "RESUBMITTING")) {
         const normalized = normalizeVisaChecklist(existing.checklist);
         const hasPersisted = Array.isArray(existing.checklist) && existing.checklist.length > 0;
@@ -597,6 +762,39 @@ const changeStatus = async (id, { status, refusalReason }, currentUser = null) =
                 "Complete all checklist items (or mark country-specific items as N/A) before marking as Submitted.",
                 "INCOMPLETE_CHECKLIST"
             );
+        }
+
+        const studentId = existing.application?.student?.id;
+        if (studentId) {
+            const gate = await evaluateVisaComplianceGate(studentId);
+            if (!gate.canSubmit) {
+                if (overrideComplianceGate === true) {
+                    if (currentUser.role !== "SUPER_ADMIN") {
+                        throw AppError.forbidden(
+                            "Only a Super Admin can override the NOC & Passport compliance gate.",
+                            "COMPLIANCE_OVERRIDE_FORBIDDEN"
+                        );
+                    }
+                    const trimmedReason = String(overrideReason || "").trim();
+                    if (!trimmedReason) {
+                        throw AppError.badRequest(
+                            "An override reason is mandatory when bypassing the NOC & Passport compliance gate.",
+                            "MISSING_OVERRIDE_REASON"
+                        );
+                    }
+                    complianceOverrideAudit = {
+                        blockers: gate.blockers.join("; "),
+                        reason: trimmedReason,
+                    };
+                } else {
+                    const err = AppError.badRequest(
+                        `Cannot submit visa application until NOC and Passport are verified and valid: ${gate.blockers.join(" ")}`,
+                        "COMPLIANCE_GATE_BLOCKED"
+                    );
+                    err.details = gate;
+                    throw err;
+                }
+            }
         }
     }
 
@@ -637,6 +835,19 @@ const changeStatus = async (id, { status, refusalReason }, currentUser = null) =
                 field: "refusalReason",
                 oldValue: null,
                 newValue: refusalReason.trim(),
+            },
+        }).catch(() => {});
+    }
+
+    if (complianceOverrideAudit) {
+        await prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "VisaCase",
+                entityId: id,
+                field: "complianceGateOverride",
+                oldValue: complianceOverrideAudit.blockers,
+                newValue: complianceOverrideAudit.reason,
             },
         }).catch(() => {});
     }
@@ -1088,4 +1299,6 @@ module.exports = {
     normalizeVisaChecklist,
     computeVisaProgress,
     formatVisaCase,
+    evaluateVisaComplianceGate,
+    buildComplianceGateFromDocs,
 };

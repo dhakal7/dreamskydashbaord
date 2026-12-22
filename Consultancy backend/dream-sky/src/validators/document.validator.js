@@ -7,7 +7,7 @@ const VALID_TYPES = [
     "SEE_CERTIFICATE", "PLUS_TWO_CERTIFICATE", "BACHELORS_CERTIFICATE", "TRANSCRIPT", "CHARACTER_CERTIFICATE",
     "ENGLISH_TEST", "IELTS", "PTE", "TOEFL", "DUOLINGO",
     "BANK_STATEMENT", "BANK_CERTIFICATE", "INCOME_CERTIFICATE", "TAX_CLEARANCE", "SPONSORSHIP_LETTER", "AFFIDAVIT", "LOAN_LETTER", "PROPERTY_VALUATION",
-    "VISA", "VISA_APPLICATION", "VISA_DOCUMENTS", "OFFER_LETTER", "COE",
+    "VISA", "VISA_APPLICATION", "VISA_DOCUMENTS", "OFFER_LETTER", "COE", "NOC",
     "CV", "SOP", "RECOMMENDATION", "FINANCIAL", "VISA_LETTER", "OTHER"
 ];
 
@@ -26,10 +26,20 @@ const validateUpload = ({ studentId, type, category }) => {
     if (errors.length) throw AppError.badRequest(errors.join(" "), "VALIDATION_ERROR");
 };
 
-const validateVerify = ({ status }) => {
+const validateVerify = ({ status, rejectionReason, notes }) => {
     if (!status) throw AppError.badRequest("status is required.", "VALIDATION_ERROR");
-    if (!VALID_STATUSES.includes(status.toUpperCase()))
+    const upper = String(status).toUpperCase();
+    if (!VALID_STATUSES.includes(upper))
         throw AppError.badRequest(`Invalid status value.`, "VALIDATION_ERROR");
+    if (upper === "REJECTED") {
+        const reason = String(rejectionReason ?? notes ?? "").trim();
+        if (!reason) {
+            throw AppError.badRequest(
+                "A rejection reason is mandatory when rejecting a document.",
+                "MISSING_REJECTION_REASON"
+            );
+        }
+    }
 };
 
 const validateReview = ({ action, comment }) => {

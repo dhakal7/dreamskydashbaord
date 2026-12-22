@@ -40,6 +40,7 @@ const ReceptionPage = lazy(() => import('@/features/reception/reception-page'))
 const FeesPage = lazy(() => import('@/features/reception/fees-page'))
 const TestBookingsPage = lazy(() => import('@/features/test-bookings/test-bookings-page'))
 const PettyCashPage = lazy(() => import('@/features/petty-cash/petty-cash-page'))
+const QuotationsPage = lazy(() => import('@/features/quotations/quotations-page'))
 const ReferralsPage = lazy(() => import('@/features/referrals/referrals-page'))
 const LoginPage = lazy(() => import('@/features/auth/login-page'))
 
@@ -207,6 +208,7 @@ export const router = createBrowserRouter([
       { path: 'appointments', element: protectedPage(<AppointmentsPage />, 'appointments.view') },
       { path: 'applications', element: protectedPage(<ApplicationsPage />, 'applications.view') },
       { path: 'applications/:id', element: protectedPage(<ApplicationDetailPage />, 'applications.view') },
+      { path: 'quotations', element: protectedPage(<QuotationsPage />, 'quotations.view') },
       { path: 'visa', element: protectedPage(<VisaPage />, 'visa.view') },
       { path: 'visa-granted', element: protectedPage(<VisaGrantedPage />, 'visa.view') },
       { path: 'visa/:id', element: protectedPage(<VisaCaseDetailPage />, 'visa.view') },

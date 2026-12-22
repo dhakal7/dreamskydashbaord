@@ -14,6 +14,18 @@ export const documentKeys = {
   lists: () => [...documentKeys.all, 'list'] as const,
   detail: (id: string) => [...documentKeys.all, 'detail', id] as const,
   history: (id: string) => [...documentKeys.all, 'history', id] as const,
+  expiryAlerts: () => [...documentKeys.all, 'expiry-alerts'] as const,
+}
+
+export function useDocumentExpiryAlerts() {
+  const role = useAuthStore((s) => s.currentUser?.role)
+  const allowed = role === 'super_admin' || role === 'branch_admin' || role === 'counselor' || role === 'front_desk'
+  return useQuery({
+    queryKey: documentKeys.expiryAlerts(),
+    queryFn: () => documentApi.getExpiryAlerts(),
+    enabled: !isMockMode() && allowed,
+    staleTime: 60_000,
+  })
 }
 
 export function useStudentDocumentProfiles(search?: string) {
@@ -55,6 +67,7 @@ export function useReplaceDocument() {
     onSuccess: (_d, { id }) => {
       qc.invalidateQueries({ queryKey: documentKeys.all })
       qc.invalidateQueries({ queryKey: documentKeys.history(id) })
+      qc.invalidateQueries({ queryKey: ['visa-cases'] })
       toast.success('Document replaced with new version')
     },
     onError: (err: Error) => toast.error(err.message),
@@ -100,7 +113,22 @@ export function useVerifyDocument() {
     mutationFn: ({ id, notes }: { id: string; notes?: string }) => documentApi.verify(id, notes),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: documentKeys.all })
+      qc.invalidateQueries({ queryKey: ['visa-cases'] })
       toast.success('Document verified')
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+}
+
+export function useRejectDocument() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, rejectionReason }: { id: string; rejectionReason: string }) =>
+      documentApi.reject(id, rejectionReason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: documentKeys.all })
+      qc.invalidateQueries({ queryKey: ['visa-cases'] })
+      toast.success('Document rejected with reason')
     },
     onError: (err: Error) => toast.error(err.message),
   })

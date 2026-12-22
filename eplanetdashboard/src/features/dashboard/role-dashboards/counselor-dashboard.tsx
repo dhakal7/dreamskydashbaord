@@ -9,6 +9,7 @@ import { Users, TrendingUp, CalendarClock, CalendarDays, UserCheck, RefreshCw, A
 import { cn } from '@/lib/utils'
 import { RoleStatCards } from './shared'
 import { TodaysActionQueuePanel } from '../components/todays-action-queue-panel'
+import { DocumentExpiryAlertsCard } from '../components/document-expiry-alerts-card'
 import { useCounselorDashboard, ZERO_COUNSELOR } from '../hooks/use-dashboard-stats'
 import { useLiveLeads } from '@/hooks/use-leads-live'
 import { useAppointments } from '@/hooks/use-appointments'
@@ -128,6 +129,8 @@ export function CounselorDashboard({
           </>
         }
       />
+
+      <DocumentExpiryAlertsCard />
 
       {!isMockMode() && isDashboardError && (
         <Card className="p-4 border-destructive/40 bg-destructive/5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

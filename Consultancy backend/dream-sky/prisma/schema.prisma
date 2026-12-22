@@ -78,6 +78,7 @@ enum DocumentType {
   VISA_DOCUMENTS
   OFFER_LETTER
   COE
+  NOC
   CV
   SOP
   RECOMMENDATION
@@ -305,6 +306,7 @@ model Branch {
   commissionRules CommissionRule[]
   testBookings    TestBooking[]
   pettyCashEntries PettyCashEntry[]
+  quotations      Quotation[]
 }
 
 model User {
@@ -337,7 +339,9 @@ model User {
   uploadedDocuments    Document[]           @relation("DocumentUploader")
   verifiedDocuments    Document[]           @relation("DocumentVerifier")
   reviewedDocuments    Document[]           @relation("DocumentReviewer")
+  statusUpdatedDocs    Document[]           @relation("DocumentStatusUpdater")
   uploadedVersions     DocumentVersion[]    @relation("VersionUploader")
+  reviewedVersions     DocumentVersion[]    @relation("DocumentVersionReviewer")
   receivedCommissions  Commission[]         @relation("RecipientUser")
   taughtClasses        Class[]              @relation("ClassTeacher")
   createdEvents        Event[]              @relation("CreatedEvents")
@@ -352,6 +356,7 @@ model User {
   createdTestBookings  TestBooking[]        @relation("TestBookingCreator")
   recordedPettyCash    PettyCashEntry[]     @relation("PettyCashRecorder")
   voidedPettyCash      PettyCashEntry[]     @relation("PettyCashVoider")
+  createdQuotations    Quotation[]          @relation("QuotationCreator")
 }
 
 model CounselorProfile {
@@ -437,6 +442,7 @@ model Student {
   attendanceRecords AttendanceRecord[]
   commissions       Commission[]
   testBookings      TestBooking[]
+  quotations        Quotation[]
 
   @@index([isActive, currentStage])
   @@index([intendedIntake])
@@ -467,51 +473,64 @@ model TestScore {
 }
 
 model Document {
-  id             String           @id @default(cuid())
-  studentId      String
-  category       DocumentCategory @default(OTHER)
-  type           DocumentType
-  customName     String?
-  status         DocumentStatus   @default(PENDING)
-  fileUrl        String
-  originalName   String?
-  mimeType       String?
-  fileSize       Int?
-  currentVersion Int              @default(1)
-  uploadedById   String?
-  verifiedById   String?
-  reviewedById   String?
-  reviewComment  String?
-  reviewedAt     DateTime?
-  expiryDate     DateTime?
-  acknowledged   Boolean          @default(false)
-  acknowledgedAt DateTime?
-  notes          String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id                String           @id @default(cuid())
+  studentId         String
+  category          DocumentCategory @default(OTHER)
+  type              DocumentType
+  customName        String?
+  status            DocumentStatus   @default(PENDING)
+  fileUrl           String
+  originalName      String?
+  mimeType          String?
+  fileSize          Int?
+  currentVersion    Int              @default(1)
+  uploadedById      String?
+  verifiedById      String?
+  verifiedAt        DateTime?
+  reviewedById      String?
+  reviewComment     String?
+  reviewedAt        DateTime?
+  statusUpdatedById String?
+  rejectionReason   String?
+  issueDate         DateTime?
+  expiryDate        DateTime?
+  documentNumber    String?
+  acknowledged      Boolean          @default(false)
+  acknowledgedAt    DateTime?
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
-  student    Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  uploadedBy User?             @relation("DocumentUploader", fields: [uploadedById], references: [id])
-  verifiedBy User?             @relation("DocumentVerifier", fields: [verifiedById], references: [id])
-  reviewedBy User?             @relation("DocumentReviewer", fields: [reviewedById], references: [id])
-  versions   DocumentVersion[]
+  student         Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  uploadedBy      User?             @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  verifiedBy      User?             @relation("DocumentVerifier", fields: [verifiedById], references: [id])
+  reviewedBy      User?             @relation("DocumentReviewer", fields: [reviewedById], references: [id])
+  statusUpdatedBy User?             @relation("DocumentStatusUpdater", fields: [statusUpdatedById], references: [id], onDelete: SetNull)
+  versions        DocumentVersion[]
+
+  @@index([studentId, type, status])
+  @@index([expiryDate])
 }
 
 model DocumentVersion {
-  id           String         @id @default(cuid())
-  documentId   String
-  versionNumber Int
-  fileUrl      String
-  originalName String?
-  mimeType     String?
-  fileSize     Int?
-  uploadedById String?
-  status       DocumentStatus @default(PENDING)
-  notes        String?
-  createdAt    DateTime       @default(now())
+  id              String         @id @default(cuid())
+  documentId      String
+  versionNumber   Int
+  fileUrl         String
+  originalName    String?
+  mimeType        String?
+  fileSize        Int?
+  uploadedById    String?
+  status          DocumentStatus @default(PENDING)
+  notes           String?
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime       @default(now())
 
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   uploadedBy User?    @relation("VersionUploader", fields: [uploadedById], references: [id])
+  reviewedBy User?    @relation("DocumentVersionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@unique([documentId, versionNumber])
   @@index([documentId])
@@ -614,8 +633,9 @@ model Application {
   student    Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
   university University @relation(fields: [universityId], references: [id])
   course     Course     @relation(fields: [courseId], references: [id])
-  offers     Offer[]
-  visaCase   VisaCase?
+  offers         Offer[]
+  visaCase       VisaCase?
+  quotationItems QuotationItem[]
 }
 
 model Offer {
@@ -681,6 +701,7 @@ model University {
   courses         Course[]
   applications    Application[]
   commissionRules CommissionRule[]
+  quotationItems  QuotationItem[]
 }
 
 model Course {
@@ -704,8 +725,9 @@ model Course {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  university   University    @relation(fields: [universityId], references: [id], onDelete: Cascade)
-  applications Application[]
+  university     University      @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  applications   Application[]
+  quotationItems QuotationItem[]
 }
 
 model RecommendationResult {
@@ -1040,4 +1062,77 @@ model PettyCashEntry {
 
   @@index([branchId, entryDate])
   @@index([type, isVoided])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DYNAMIC QUOTATION GENERATOR (Strictly Additive)
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum QuotationStatus {
+  DRAFT
+  SHARED
+  LOCKED
+  ACCEPTED
+  ARCHIVED
+}
+
+model Quotation {
+  id          String          @id @default(cuid())
+  quoteNumber String          @unique
+  studentId   String
+  branchId    String?
+  createdById String?
+  title       String
+  intake      String?
+  status      QuotationStatus @default(DRAFT)
+  validUntil  DateTime?
+  notes       String?
+  fxRates     Json?
+  isLocked    Boolean         @default(false)
+  lockedAt    DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  student   Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  branch    Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  items     QuotationItem[]
+
+  @@index([studentId, createdAt])
+  @@index([branchId, status])
+}
+
+model QuotationItem {
+  id                   String   @id @default(cuid())
+  quotationId          String
+  sortOrder            Int      @default(0)
+  courseId             String
+  universityId         String
+  applicationId        String?
+  customTuitionFee     Float?
+  scholarshipAmount    Float    @default(0)
+  scholarshipLabel     String?
+  livingExpenses       Float    @default(0)
+  applicationFee       Float    @default(0)
+  visaFee              Float    @default(0)
+  insuranceFee         Float    @default(0)
+  otherFees            Float    @default(0)
+  otherFeesLabel       String?
+  notes                String?
+  lockedTuitionFee     Float?
+  lockedCurrency       String?
+  lockedTotal          Float?
+  lockedCourseName     String?
+  lockedUniversityName String?
+  lockedCountryName    String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  quotation   Quotation    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  university  University   @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([quotationId, sortOrder])
+  @@index([courseId])
 }

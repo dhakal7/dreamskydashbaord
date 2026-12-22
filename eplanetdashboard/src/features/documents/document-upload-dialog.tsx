@@ -24,6 +24,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useStudentsStore } from '@/features/students/store'
 import { useAuthStore } from '@/store/auth-store'
 import { isMockMode } from '@/lib/api-client'
+import { COMPLIANCE_METADATA_TYPES } from './lib/document-expiry'
 import type { DocumentCategory } from '@/types'
 
 interface DocumentUploadDialogProps {
@@ -77,6 +78,7 @@ export const TYPE_OPTIONS_BY_CATEGORY: Record<DocumentCategory, { value: string;
     { value: 'OTHER', label: 'Other Financial Doc' },
   ],
   visa: [
+    { value: 'NOC', label: 'NOC (No Objection Certificate)' },
     { value: 'VISA_APPLICATION', label: 'Visa Application' },
     { value: 'VISA_DOCUMENTS', label: 'Visa Documents' },
     { value: 'OFFER_LETTER', label: 'Offer Letter' },
@@ -154,7 +156,11 @@ export function DocumentUploadDialog({ open, onOpenChange, preselectedStudentId 
   const [category, setCategory] = useState<DocumentCategory>('identity')
   const [docType, setDocType] = useState('PASSPORT')
   const [customName, setCustomName] = useState('')
+  const [documentNumber, setDocumentNumber] = useState('')
+  const [issueDate, setIssueDate] = useState('')
+  const [expiryDate, setExpiryDate] = useState('')
   const [notes, setNotes] = useState('')
+  const showComplianceMeta = COMPLIANCE_METADATA_TYPES.has(docType.toUpperCase())
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const [multiFileWarning, setMultiFileWarning] = useState(false)
@@ -230,12 +236,18 @@ export function DocumentUploadDialog({ open, onOpenChange, preselectedStudentId 
         category: category.toUpperCase(),
         type: docType,
         customName: customName.trim() || undefined,
+        documentNumber: showComplianceMeta && documentNumber.trim() ? documentNumber.trim() : undefined,
+        issueDate: showComplianceMeta && issueDate ? issueDate : undefined,
+        expiryDate: showComplianceMeta && expiryDate ? expiryDate : undefined,
         notes: notes.trim() || undefined,
       },
       {
         onSuccess: () => {
           setSelectedFile(null)
           setCustomName('')
+          setDocumentNumber('')
+          setIssueDate('')
+          setExpiryDate('')
           setNotes('')
           setUploadError(null)
           setMultiFileWarning(false)
@@ -332,6 +344,50 @@ export function DocumentUploadDialog({ open, onOpenChange, preselectedStudentId 
               </Select>
             </div>
           </div>
+
+          {/* Conditional Compliance Metadata (Passport, NOC, English Tests, Bank Certificate) */}
+          {showComplianceMeta && (
+            <div className="rounded-xl border border-border/80 bg-muted/25 p-3 space-y-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Compliance &amp; Expiry Metadata
+              </p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                    Document / Ref No.
+                  </label>
+                  <Input
+                    value={documentNumber}
+                    onChange={(e) => setDocumentNumber(e.target.value)}
+                    placeholder={docType === 'PASSPORT' ? 'e.g. PA123456' : docType === 'NOC' ? 'e.g. NOC-2026-01' : 'Ref / TRF No.'}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                    Issue Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={issueDate}
+                    onChange={(e) => setIssueDate(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                    Expiry Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Custom Document Name */}
           <div>

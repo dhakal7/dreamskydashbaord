@@ -13,13 +13,44 @@ export interface UploadDocumentBody {
   type: string
   customName?: string
   notes?: string
+  issueDate?: string
   expiryDate?: string
+  documentNumber?: string
 }
 
 export interface ReplaceDocumentBody {
   file: File
   notes?: string
   customName?: string
+  issueDate?: string
+  expiryDate?: string
+  documentNumber?: string
+}
+
+export interface DocumentExpiryAlertItem {
+  documentId: string
+  studentId: string
+  studentName: string
+  counselorId: string | null
+  counselorName: string
+  type: string
+  label: string
+  documentNumber: string | null
+  status: string
+  expiryDate: string
+  daysRemaining: number
+  severity: 'EXPIRED' | 'EXPIRING_SOON'
+}
+
+export interface DocumentExpiryAlertsResponse {
+  expired: DocumentExpiryAlertItem[]
+  expiringSoon: DocumentExpiryAlertItem[]
+  counts: {
+    expired: number
+    expiringSoon: number
+    total: number
+  }
+  checkedAt: string
 }
 
 export const documentApi = {
@@ -57,7 +88,9 @@ export const documentApi = {
     if (body.category) form.append('category', body.category)
     if (body.customName) form.append('customName', body.customName)
     if (body.notes) form.append('notes', body.notes)
+    if (body.issueDate) form.append('issueDate', body.issueDate)
     if (body.expiryDate) form.append('expiryDate', body.expiryDate)
+    if (body.documentNumber) form.append('documentNumber', body.documentNumber)
 
     return uploadAxiosInstance.post('/documents/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -72,6 +105,9 @@ export const documentApi = {
     form.append('file', body.file)
     if (body.notes) form.append('notes', body.notes)
     if (body.customName) form.append('customName', body.customName)
+    if (body.issueDate) form.append('issueDate', body.issueDate)
+    if (body.expiryDate) form.append('expiryDate', body.expiryDate)
+    if (body.documentNumber) form.append('documentNumber', body.documentNumber)
 
     return uploadAxiosInstance.post(`/documents/${id}/replace`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -91,6 +127,14 @@ export const documentApi = {
 
   verify(id: string, notes?: string): Promise<StudentDocument> {
     return api.patch(`/documents/${id}/verify`, { status: 'VERIFIED', notes })
+  },
+
+  reject(id: string, rejectionReason: string): Promise<StudentDocument> {
+    return api.patch(`/documents/${id}/verify`, { status: 'REJECTED', rejectionReason })
+  },
+
+  getExpiryAlerts(): Promise<DocumentExpiryAlertsResponse> {
+    return api.get('/documents/expiry-alerts')
   },
 
   /** Fetch document blob — forceDownload=true sends ?download=true so browser saves to disk */

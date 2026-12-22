@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import dayjs from 'dayjs'
 import { Link } from 'react-router-dom'
-import { ExternalLink, Loader2, PlaneTakeoff } from 'lucide-react'
+import { Calculator, ExternalLink, Loader2, PlaneTakeoff } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ApplicationStageBadge } from '@/components/shared/status-badges'
@@ -14,6 +14,7 @@ import { formatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { StartVisaDialog } from './start-visa-dialog'
+import { QuotationBuilderDialog } from '@/features/quotations/quotation-builder-dialog'
 import type { ApplicationStage, Student } from '@/types'
 
 const BACKEND_STATUS_TO_STAGE: Record<string, ApplicationStage> = {
@@ -57,6 +58,8 @@ export function ApplicationsTab({ student }: { student: Student }) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const canStartVisa = hasPermission(currentUser.role, 'visa.manage') ||
     (currentUser.role !== 'student' && currentUser.role !== 'referral_agent')
+  const canCreateQuotation = hasPermission(currentUser.role, 'quotations.manage')
+  const [quoteDialogOpen, setQuoteDialogOpen] = useState(false)
 
   const mockVisaCases = useVisaStore((s) => s.visaCases)
   const visaAppIds = useMemo(() => {
@@ -117,8 +120,34 @@ export function ApplicationsTab({ student }: { student: Student }) {
     )
   }
 
+  const preselectedAppsForQuote = useMemo(
+    () =>
+      apps
+        .filter((a) => Boolean((a as any).courseId) && Boolean(a.universityId))
+        .slice(0, 4)
+        .map((a) => ({
+          id: a.id,
+          courseId: String((a as any).courseId),
+          universityId: String(a.universityId),
+        })),
+    [apps]
+  )
+
   return (
     <div className="space-y-3">
+      {canCreateQuotation && !isMockMode() && (
+        <div className="flex items-center justify-end">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs gap-1.5"
+            onClick={() => setQuoteDialogOpen(true)}
+          >
+            <Calculator className="size-3.5 text-primary" />
+            Create Quotation{preselectedAppsForQuote.length > 0 ? ` (${preselectedAppsForQuote.length} course${preselectedAppsForQuote.length === 1 ? '' : 's'})` : ''}
+          </Button>
+        </div>
+      )}
       {apps.length === 0 ? (
         <Card className="p-8 text-center">
           <p className="text-sm text-muted-foreground">No applications submitted.</p>
@@ -213,6 +242,18 @@ export function ApplicationsTab({ student }: { student: Student }) {
           onOpenChange={(open) => { if (!open) setVisaDialogApp(null) }}
           student={student}
           application={visaDialogApp}
+        />
+      )}
+
+      {/* Pre-filled dynamic quotation builder dialog */}
+      {canCreateQuotation && !isMockMode() && (
+        <QuotationBuilderDialog
+          open={quoteDialogOpen}
+          onOpenChange={setQuoteDialogOpen}
+          preselectedStudentId={student.id}
+          preselectedStudentName={student.name}
+          preselectedIntake={student.intendedIntake || apps[0]?.intake}
+          preselectedApplications={preselectedAppsForQuote}
         />
       )}
     </div>

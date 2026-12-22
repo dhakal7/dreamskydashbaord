@@ -14,6 +14,21 @@ export interface ApiVisaChecklistItem {
   completedAt?: string | null
 }
 
+export interface ApiVisaComplianceDocStatus {
+  status: 'VERIFIED' | 'PENDING' | 'REJECTED' | 'EXPIRED' | 'MISSING'
+  documentId: string | null
+  expiryDate: string | null
+  documentNumber: string | null
+}
+
+export interface ApiVisaComplianceGate {
+  canSubmit: boolean
+  noc: ApiVisaComplianceDocStatus
+  passport: ApiVisaComplianceDocStatus
+  englishTest: ApiVisaComplianceDocStatus
+  blockers: string[]
+}
+
 export interface ApiVisaCase {
   id: string
   studentId?: string
@@ -22,6 +37,7 @@ export interface ApiVisaCase {
   country: string | null
   embassy?: string | null
   checklist?: ApiVisaChecklistItem[]
+  complianceGate?: ApiVisaComplianceGate
   progress?: number
   refusalReason?: string | null
   visaType: string | null
@@ -181,7 +197,11 @@ export const visaApi = {
   update(id: string, body: Partial<CreateVisaCaseBody>): Promise<ApiVisaCase> {
     return api.put(`/visa-cases/${id}`, body)
   },
-  changeStatus(id: string, status: string, meta?: { refusalReason?: string; notes?: string }): Promise<ApiVisaCase> {
+  changeStatus(
+    id: string,
+    status: string,
+    meta?: { refusalReason?: string; notes?: string; overrideComplianceGate?: boolean; overrideReason?: string }
+  ): Promise<ApiVisaCase> {
     return api.patch(`/visa-cases/${id}/status`, { status, ...meta })
   },
   remove(id: string): Promise<void> {

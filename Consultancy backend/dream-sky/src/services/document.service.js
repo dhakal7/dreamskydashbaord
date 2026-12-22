@@ -47,7 +47,7 @@ const deriveCategory = (type) => {
     if (["SEE_CERTIFICATE", "PLUS_TWO_CERTIFICATE", "BACHELORS_CERTIFICATE", "TRANSCRIPT", "CHARACTER_CERTIFICATE"].includes(uppercaseType)) return "ACADEMIC";
     if (["IELTS", "PTE", "TOEFL", "DUOLINGO", "ENGLISH_TEST"].includes(uppercaseType)) return "ENGLISH_TEST";
     if (["BANK_STATEMENT", "BANK_CERTIFICATE", "INCOME_CERTIFICATE", "TAX_CLEARANCE", "SPONSORSHIP_LETTER", "AFFIDAVIT", "LOAN_LETTER", "PROPERTY_VALUATION", "FINANCIAL"].includes(uppercaseType)) return "FINANCE";
-    if (["VISA_APPLICATION", "VISA_DOCUMENTS", "OFFER_LETTER", "COE", "VISA_LETTER", "VISA"].includes(uppercaseType)) return "VISA";
+    if (["VISA_APPLICATION", "VISA_DOCUMENTS", "OFFER_LETTER", "COE", "NOC", "VISA_LETTER", "VISA"].includes(uppercaseType)) return "VISA";
     return "OTHER";
 };
 
@@ -264,7 +264,10 @@ const uploadDocument = async (file, data, uploadedById, user = null) => {
                 fileSize: processedBuffer.length,
                 currentVersion: 1,
                 uploadedById: validUploaderId,
+                statusUpdatedById: validUploaderId,
+                issueDate: data.issueDate ? new Date(data.issueDate) : null,
                 expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
+                documentNumber: data.documentNumber?.trim() || null,
                 notes: data.notes?.trim() || null,
                 versions: {
                     create: {
@@ -341,6 +344,12 @@ const replaceDocument = async (id, file, data, uploadedById, user = null) => {
     if (!doc) throw AppError.notFound("Document not found.", "DOCUMENT_NOT_FOUND");
     if (user) {
         checkDocumentAccess(doc, user);
+        if (user.role === "STUDENT" && !["REJECTED", "CHANGES_REQUESTED"].includes(String(doc.status || "").toUpperCase())) {
+            throw AppError.forbidden(
+                "Students can only re-upload documents that have been rejected or require changes.",
+                "FORBIDDEN"
+            );
+        }
     }
     if (doc.student && doc.student.isActive === false) {
         throw AppError.badRequest("Cannot update documents for a student in Trash. Please restore the student first.", "STUDENT_IN_TRASH");
@@ -422,12 +431,21 @@ const replaceDocument = async (id, file, data, uploadedById, user = null) => {
                     currentVersion: nextVersion,
                     status: newStatus,
                     uploadedById: validUploaderId,
+                    statusUpdatedById: validUploaderId,
+                    verifiedById: null,
+                    verifiedAt: null,
+                    rejectionReason: null,
+                    ...(data.issueDate !== undefined ? { issueDate: data.issueDate ? new Date(data.issueDate) : null } : {}),
+                    ...(data.expiryDate !== undefined ? { expiryDate: data.expiryDate ? new Date(data.expiryDate) : null } : {}),
+                    ...(data.documentNumber !== undefined ? { documentNumber: data.documentNumber?.trim() || null } : {}),
                     notes: data.notes?.trim() || latestDoc.notes,
                     customName: data.customName?.trim() || latestDoc.customName,
                 },
                 include: {
                     student: { select: { id: true, firstName: true, lastName: true } },
                     uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+                    verifiedBy: { select: { id: true, firstName: true, lastName: true } },
+                    statusUpdatedBy: { select: { id: true, firstName: true, lastName: true } },
                     versions: { orderBy: { versionNumber: "desc" } },
                 },
             });
@@ -581,6 +599,7 @@ const getDocumentHistory = async (id, user) => {
                 versions: {
                     include: {
                         uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+                        reviewedBy: { select: { id: true, firstName: true, lastName: true } },
                     },
                     orderBy: { versionNumber: "desc" },
                 },
@@ -720,6 +739,8 @@ const listStudentProfiles = async (query = {}, user = null) => {
                 documents: {
                     include: {
                         uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+                        verifiedBy: { select: { id: true, firstName: true, lastName: true } },
+                        statusUpdatedBy: { select: { id: true, firstName: true, lastName: true } },
                         versions: { orderBy: { versionNumber: "desc" } },
                     },
                     orderBy: { updatedAt: "desc" },
@@ -784,6 +805,12 @@ const listStudentProfiles = async (query = {}, user = null) => {
             const uploaderName = d.uploadedBy
                 ? `${d.uploadedBy.firstName || ""} ${d.uploadedBy.lastName || ""}`.trim() || "Counselor"
                 : "Counselor";
+            const verifierName = d.verifiedBy
+                ? `${d.verifiedBy.firstName || ""} ${d.verifiedBy.lastName || ""}`.trim() || null
+                : null;
+            const statusUpdaterName = d.statusUpdatedBy
+                ? `${d.statusUpdatedBy.firstName || ""} ${d.statusUpdatedBy.lastName || ""}`.trim() || null
+                : null;
             return {
                 id: d.id,
                 studentId: d.studentId,
@@ -800,12 +827,32 @@ const listStudentProfiles = async (query = {}, user = null) => {
                 uploadedAt: d.createdAt,
                 createdAt: d.createdAt,
                 uploadedBy: uploaderName,
+                verifiedBy: verifierName,
+                verifiedAt: d.verifiedAt || null,
+                statusUpdatedBy: statusUpdaterName,
+                rejectionReason: d.rejectionReason || null,
+                issueDate: d.issueDate || null,
+                expiryDate: d.expiryDate || null,
+                documentNumber: d.documentNumber || null,
                 status: (d.status || "PENDING").toLowerCase(),
                 reviewComment: d.reviewComment,
                 reviewedAt: d.reviewedAt,
                 notes: d.notes,
             };
         });
+
+        const nowMs = Date.now();
+        const nocDocs = docs.filter((d) => String(d.type || "").toUpperCase() === "NOC");
+        let nocStatus = "missing";
+        if (nocDocs.some((d) => d.status === "VERIFIED" && (!d.expiryDate || new Date(d.expiryDate).getTime() > nowMs))) {
+            nocStatus = "verified";
+        } else if (nocDocs.some((d) => d.status === "VERIFIED" && d.expiryDate && new Date(d.expiryDate).getTime() <= nowMs)) {
+            nocStatus = "expired";
+        } else if (nocDocs.some((d) => d.status === "REJECTED")) {
+            nocStatus = "rejected";
+        } else if (nocDocs.length > 0) {
+            nocStatus = "pending";
+        }
 
         return {
             studentId: student.id,
@@ -819,6 +866,7 @@ const listStudentProfiles = async (query = {}, user = null) => {
             verifiedDocuments,
             pendingDocuments,
             changesRequestedDocuments,
+            nocStatus,
             completionPercentage,
             lastUpdated: latestDocDate,
             documents: mappedDocs,
@@ -890,6 +938,8 @@ const listDocuments = async (query = {}, user = null) => {
                 include: {
                     student: { select: { id: true, firstName: true, lastName: true } },
                     uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+                    verifiedBy: { select: { id: true, firstName: true, lastName: true } },
+                    statusUpdatedBy: { select: { id: true, firstName: true, lastName: true } },
                     versions: { orderBy: { versionNumber: "desc" } },
                 },
                 orderBy: { updatedAt: "desc" },
@@ -970,7 +1020,7 @@ const downloadDocument = async (id, user) => {
 };
 
 // ─── VERIFY / REJECT ──────────────────────────────────────────────────────────
-const verifyDocument = async (id, { status, notes }, verifiedById, user = null) => {
+const verifyDocument = async (id, { status, notes, rejectionReason }, verifiedById, user = null) => {
     const doc = await findDocumentWithAuthz(id);
     if (!doc) throw AppError.notFound("Document not found.", "DOCUMENT_NOT_FOUND");
     if (user) {
@@ -983,17 +1033,69 @@ const verifyDocument = async (id, { status, notes }, verifiedById, user = null) 
         );
     }
 
-    const normalizedStatus = status.toUpperCase();
+    const normalizedStatus = String(status || "").toUpperCase();
+    const resolvedRejectionReason = String(rejectionReason ?? notes ?? "").trim();
+
+    if (normalizedStatus === "REJECTED" && !resolvedRejectionReason) {
+        throw AppError.badRequest(
+            "A rejection reason is mandatory when rejecting a document.",
+            "MISSING_REJECTION_REASON"
+        );
+    }
+
+    const actorId = verifiedById || user?.userId || user?.id || null;
+    const now = new Date();
+
+    const updateData = {
+        status: normalizedStatus,
+        statusUpdatedById: actorId,
+        notes: notes?.trim() || doc.notes,
+    };
+
+    if (normalizedStatus === "VERIFIED") {
+        updateData.verifiedById = actorId;
+        updateData.verifiedAt = now;
+        updateData.rejectionReason = null;
+        updateData.reviewedById = actorId;
+        updateData.reviewedAt = now;
+    } else if (normalizedStatus === "REJECTED") {
+        updateData.verifiedById = null;
+        updateData.verifiedAt = null;
+        updateData.rejectionReason = resolvedRejectionReason;
+        updateData.reviewedById = actorId;
+        updateData.reviewedAt = now;
+    } else {
+        updateData.verifiedById = null;
+        updateData.verifiedAt = null;
+        updateData.rejectionReason = null;
+    }
+
     let updated;
     try {
         updated = await prisma.document.update({
             where: { id },
-            data: {
-                status: normalizedStatus,
-                verifiedById,
-                notes: notes?.trim() || doc.notes,
+            data: updateData,
+            include: {
+                student: { select: { id: true, firstName: true, lastName: true, email: true, assignedCounselorId: true } },
+                uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+                verifiedBy: { select: { id: true, firstName: true, lastName: true } },
+                statusUpdatedBy: { select: { id: true, firstName: true, lastName: true } },
+                versions: { orderBy: { versionNumber: "desc" } },
             },
         });
+
+        // Snapshot verdict & rejection reason onto current DocumentVersion so re-uploads preserve audit history
+        if (prisma.documentVersion && typeof prisma.documentVersion.updateMany === "function") {
+            await prisma.documentVersion.updateMany({
+                where: { documentId: id, versionNumber: doc.currentVersion || 1 },
+                data: {
+                    status: normalizedStatus,
+                    rejectionReason: normalizedStatus === "REJECTED" ? resolvedRejectionReason : null,
+                    reviewedById: actorId,
+                    reviewedAt: now,
+                },
+            }).catch(() => {});
+        }
     } catch (err) {
         if (!isMissingSchemaFeatureError(err)) throw err;
         if (!LEGACY_DOCUMENT_STATUSES.has(normalizedStatus)) {
@@ -1007,25 +1109,85 @@ const verifyDocument = async (id, { status, notes }, verifiedById, user = null) 
             where: { id },
             data: {
                 status: normalizedStatus,
-                verifiedById,
-                notes: notes?.trim() || doc.notes,
+                verifiedById: normalizedStatus === "VERIFIED" ? actorId : null,
+                notes: resolvedRejectionReason || notes?.trim() || doc.notes,
             },
             select: LEGACY_DOCUMENT_SCALARS,
         });
     }
 
+    // Write AuditLog entries for document verification/rejection
+    if (prisma.auditLog && typeof prisma.auditLog.create === "function") {
+        await prisma.auditLog.create({
+            data: {
+                actorId,
+                entity: "Document",
+                entityId: id,
+                field: "status",
+                oldValue: doc.status || null,
+                newValue: normalizedStatus,
+            },
+        }).catch(() => {});
+
+        if (normalizedStatus === "REJECTED" && resolvedRejectionReason) {
+            await prisma.auditLog.create({
+                data: {
+                    actorId,
+                    entity: "Document",
+                    entityId: id,
+                    field: "rejectionReason",
+                    oldValue: null,
+                    newValue: resolvedRejectionReason,
+                },
+            }).catch(() => {});
+        }
+    }
+
     if (normalizedStatus === "VERIFIED" || normalizedStatus === "REJECTED") {
         const student = doc.student || await prisma.student.findUnique({
             where: { id: doc.studentId },
-            select: { id: true, email: true, firstName: true, lastName: true },
+            select: { id: true, email: true, firstName: true, lastName: true, assignedCounselorId: true },
         });
+        const docLabel = doc.customName || doc.originalName || doc.type;
+        const recipientName = [student?.firstName, student?.lastName].filter(Boolean).join(" ");
+
+        // Notify assigned counselor in-app when a document is rejected (so they can follow up & re-upload)
+        if (
+            normalizedStatus === "REJECTED" &&
+            student?.assignedCounselorId &&
+            student.assignedCounselorId !== actorId &&
+            prisma.notification &&
+            typeof prisma.notification.create === "function"
+        ) {
+            await prisma.notification.create({
+                data: {
+                    channel: "IN_APP",
+                    recipientUserId: student.assignedCounselorId,
+                    subject: `Document Rejected: ${docLabel} (${recipientName || "Student"})`,
+                    body: `Reason: ${resolvedRejectionReason}. Please re-upload a corrected copy.`,
+                    status: "SENT",
+                    sentAt: now,
+                    payload: {
+                        type: "DOCUMENT_REJECTED",
+                        documentId: id,
+                        studentId: doc.studentId,
+                        rejectionReason: resolvedRejectionReason,
+                        link: `/students/${doc.studentId}?tab=documents`,
+                    },
+                },
+            }).catch(() => {});
+        }
+
         if (student?.email) {
-            const recipientName = [student.firstName, student.lastName].filter(Boolean).join(" ");
             const verdict = normalizedStatus === "VERIFIED" ? "verified" : "rejected";
+            const reasonLine =
+                normalizedStatus === "REJECTED" && resolvedRejectionReason
+                    ? `\nReason: ${resolvedRejectionReason}\nPlease upload a corrected replacement copy.`
+                    : "";
             sendNotificationEmail({
                 to: student.email,
                 subject: `Document ${verdict} — DreamSky Education Consultancy`,
-                body: `${recipientName ? `Hi ${recipientName},\n\n` : ""}Your document "${doc.customName || doc.originalName || doc.type}" has been ${verdict}.\n\nDreamSky Education Consultancy`,
+                body: `${recipientName ? `Hi ${recipientName},\n\n` : ""}Your document "${docLabel}" has been ${verdict}.${reasonLine}\n\nDreamSky Education Consultancy`,
             }).catch(() => {});
         }
     }
@@ -1080,7 +1242,9 @@ const updateDocument = async (id, data, user = null) => {
 
     const update = {};
     if (data.notes !== undefined) update.notes = data.notes?.trim() || null;
+    if (data.issueDate !== undefined) update.issueDate = data.issueDate ? new Date(data.issueDate) : null;
     if (data.expiryDate !== undefined) update.expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;
+    if (data.documentNumber !== undefined) update.documentNumber = data.documentNumber?.trim() || null;
     if (data.type !== undefined) update.type = data.type.toUpperCase();
     if (data.category !== undefined) update.category = data.category.toUpperCase();
     if (data.customName !== undefined) update.customName = data.customName?.trim() || null;

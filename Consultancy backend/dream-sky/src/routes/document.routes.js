@@ -15,6 +15,13 @@ router.get(
     documentController.listProfiles
 );
 
+// ─── Document Expiry Alerts (Role-scoped for Admin, Counselor, Front Desk) ───
+router.get(
+    "/expiry-alerts",
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+    documentController.getExpiryAlerts
+);
+
 // ─── Upload (multipart) ──────────────────────────────────────────────────────
 router.post(
     "/upload",
@@ -23,10 +30,10 @@ router.post(
     documentController.upload
 );
 
-// ─── Replace Document (new version) ──────────────────────────────────────────
+// ─── Replace Document (new version; students may re-upload rejected docs) ────
 router.post(
     "/:id/replace",
-    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK", "STUDENT"),
     uploadSingle,
     documentController.replace
 );
