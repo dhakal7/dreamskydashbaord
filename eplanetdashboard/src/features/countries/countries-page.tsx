@@ -188,16 +188,11 @@ export default function CountriesPage() {
                   </Badge>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 mb-4 text-xs">
+                <div className="mb-4 text-xs">
                   <div className="flex items-center gap-1.5">
                     <Landmark className="size-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">Universities:</span>
                     <span className="font-semibold text-foreground">{uniCount}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Users className="size-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground">Students:</span>
-                    <span className="font-semibold text-foreground">{country.studentCount}</span>
                   </div>
                 </div>
 
