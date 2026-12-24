@@ -37,8 +37,30 @@ export interface MetaIntegrationConfigItem {
   tokenFingerprint: string | null
   tokenKeyVersion: number
   tokenRotatedAt: string | null
+  settings?: Record<string, any> | null
   updatedAt: string | null
   readiness?: MetaPlatformReadiness
+}
+
+export interface WhatsAppThreadMessage {
+  id: string
+  externalMessageId: string
+  direction: 'INBOUND' | 'OUTBOUND'
+  messageType: string
+  body: string
+  deliveryStatus: 'QUEUED' | 'SENT' | 'DELIVERED' | 'READ' | 'RECEIVED' | 'FAILED'
+  isEcho: boolean
+  errorCode: string | null
+  errorMessage: string | null
+  timestamp: string
+}
+
+export interface WhatsAppThreadResponse {
+  studentId: string
+  normalizedPhone: string | null
+  serviceWindowOpen: boolean
+  serviceWindowExpiresAt: string | null
+  messages: WhatsAppThreadMessage[]
 }
 
 export interface MetaWebhookEventItem {
@@ -96,6 +118,7 @@ export const metaIntegrationApi = {
       wabaId?: string | null
       phoneNumberId?: string | null
       accessToken?: string
+      settings?: Record<string, any> | null
     }
   ) => api.put<MetaIntegrationConfigItem>(`/integrations/meta/config/${platform}`, payload),
 
@@ -136,4 +159,18 @@ export const metaIntegrationApi = {
 
   rejectStagedDocument: (id: string, payload: { reason: string }) =>
     api.post(`/integrations/meta/staged-documents/${id}/reject`, payload),
+
+  getWhatsAppThread: (studentId: string) =>
+    api.get<WhatsAppThreadResponse>(`/integrations/meta/whatsapp/students/${studentId}/thread`),
+
+  sendWhatsAppReply: (
+    studentId: string,
+    payload: {
+      type: 'text' | 'template'
+      text?: string
+      templateName?: string
+      languageCode?: string
+      to?: string
+    }
+  ) => api.post(`/integrations/meta/whatsapp/students/${studentId}/messages`, payload),
 }

@@ -157,6 +157,37 @@ const rejectStagedDocument = async (req, res, next) => {
     }
 };
 
+const getWhatsAppThread = async (req, res, next) => {
+    try {
+        const thread = await whatsappCloudService.getStudentWhatsAppThread(
+            req.user,
+            req.params.studentId
+        );
+        return sendSuccess(res, {
+            message: "WhatsApp conversation thread retrieved.",
+            data: thread,
+        });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+const sendWhatsAppReply = async (req, res, next) => {
+    try {
+        const result = await whatsappCloudService.sendStudentWhatsAppReply(
+            req.user,
+            req.params.studentId,
+            req.body
+        );
+        return sendSuccess(res, {
+            message: "WhatsApp message sent.",
+            data: result,
+        });
+    } catch (err) {
+        return next(err);
+    }
+};
+
 module.exports = {
     listConfigs,
     getConfig,
@@ -169,4 +200,6 @@ module.exports = {
     listStagedDocuments,
     approveStagedDocument,
     rejectStagedDocument,
+    getWhatsAppThread,
+    sendWhatsAppReply,
 };

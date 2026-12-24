@@ -53,9 +53,38 @@ const PLATFORM_META: Record<
   },
   WHATSAPP_CLOUD: {
     title: 'WhatsApp Cloud API',
-    subtitle: 'Dedicated secondary official number (Option A) & document staging',
+    subtitle: 'Coexistence: current Business App number + Cloud API & document staging',
     badge: 'WA',
   },
+}
+
+export function buildPlatformIdentifiersPayload(
+  platform: ActiveMetaPlatform,
+  form: {
+    pageId?: string
+    igAccountId?: string
+    wabaId?: string
+    phoneNumberId?: string
+    coexistenceEnabled?: boolean
+    embeddedSignupAppId?: string
+  },
+  existingSettings?: Record<string, any> | null
+) {
+  if (platform === 'WHATSAPP_CLOUD') {
+    return {
+      wabaId: form.wabaId?.trim() || null,
+      phoneNumberId: form.phoneNumberId?.trim() || null,
+      settings: {
+        ...(existingSettings || {}),
+        coexistenceEnabled: Boolean(form.coexistenceEnabled),
+        embeddedSignupAppId: form.embeddedSignupAppId?.trim() || null,
+      },
+    }
+  }
+  if (platform === 'INSTAGRAM_LEADS') {
+    return { igAccountId: form.igAccountId?.trim() || null }
+  }
+  return { pageId: form.pageId?.trim() || null }
 }
 
 export function canAccessMetaSettings(role?: string | null): boolean {
@@ -154,6 +183,15 @@ export function MetaIntegrationsPanel() {
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [rotatingPlatform, setRotatingPlatform] = useState<ActiveMetaPlatform | null>(null)
   const [newToken, setNewToken] = useState('')
+  const [editingIdsPlatform, setEditingIdsPlatform] = useState<ActiveMetaPlatform | null>(null)
+  const [idForm, setIdForm] = useState({
+    pageId: '',
+    igAccountId: '',
+    wabaId: '',
+    phoneNumberId: '',
+    coexistenceEnabled: true,
+    embeddedSignupAppId: '',
+  })
 
   const isAllowed = canAccessMetaSettings(role)
 
@@ -184,10 +222,19 @@ export function MetaIntegrationsPanel() {
       payload,
     }: {
       platform: ActiveMetaPlatform
-      payload: { isEnabled?: boolean; defaultBranchId?: string | null }
+      payload: {
+        isEnabled?: boolean
+        defaultBranchId?: string | null
+        pageId?: string | null
+        igAccountId?: string | null
+        wabaId?: string | null
+        phoneNumberId?: string | null
+        settings?: Record<string, any> | null
+      }
     }) => metaIntegrationApi.upsertConfig(platform, payload),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['meta-integrations', 'configs'] })
+      if (editingIdsPlatform === vars.platform) setEditingIdsPlatform(null)
       toast.success(`${PLATFORM_META[vars.platform].title} updated.`)
     },
     onError: (err: any) => {
@@ -275,8 +322,8 @@ export function MetaIntegrationsPanel() {
               Meta Integrations (Super Admin)
             </CardTitle>
             <CardDescription>
-              Configure Facebook Lead Ads, Instagram Lead Ads, and WhatsApp Cloud API (Option A).
-              Credentials are AES-256-GCM encrypted and never displayed in plaintext.
+              Configure Facebook Lead Ads, Instagram Lead Ads, and WhatsApp Coexistence (current Business App
+              number + Cloud API). Credentials are AES-256-GCM encrypted and never displayed in plaintext.
               Instagram DMs remain deferred (Phase 3B).
             </CardDescription>
           </div>
@@ -381,6 +428,156 @@ export function MetaIntegrationsPanel() {
                       {maskTokenFingerprint(cfg.tokenFingerprint, cfg.hasAccessToken)}
                     </span>
                   </div>
+
+                  {/* Platform Identifiers Summary (Coexistence wabaId/phoneNumberId, pageId, igAccountId) */}
+                  <div className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-[11px] space-y-1">
+                    {platform === 'WHATSAPP_CLOUD' && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">WABA ID</span>
+                          <span className="font-mono text-foreground truncate">{cfg.wabaId || '—'}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Phone Number ID</span>
+                          <span className="font-mono text-foreground truncate">{cfg.phoneNumberId || '—'}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Coexistence</span>
+                          <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                            {cfg.settings?.coexistenceEnabled === false ? 'Disabled' : 'Enabled'}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                    {platform === 'FACEBOOK_LEADS' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">Page ID</span>
+                        <span className="font-mono text-foreground truncate">{cfg.pageId || '—'}</span>
+                      </div>
+                    )}
+                    {platform === 'INSTAGRAM_LEADS' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">IG Account ID</span>
+                        <span className="font-mono text-foreground truncate">{cfg.igAccountId || '—'}</span>
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 w-full text-[11px] mt-1"
+                      onClick={() => {
+                        if (editingIdsPlatform === platform) {
+                          setEditingIdsPlatform(null)
+                          return
+                        }
+                        setEditingIdsPlatform(platform)
+                        setIdForm({
+                          pageId: cfg.pageId || '',
+                          igAccountId: cfg.igAccountId || '',
+                          wabaId: cfg.wabaId || '',
+                          phoneNumberId: cfg.phoneNumberId || '',
+                          coexistenceEnabled: cfg.settings?.coexistenceEnabled !== false,
+                          embeddedSignupAppId: cfg.settings?.embeddedSignupAppId || '',
+                        })
+                      }}
+                    >
+                      {editingIdsPlatform === platform ? 'Close ID Editor' : 'Edit Platform IDs'}
+                    </Button>
+                  </div>
+
+                  {editingIdsPlatform === platform && (
+                    <div className="space-y-2 rounded-md border border-border bg-background p-2.5">
+                      {platform === 'WHATSAPP_CLOUD' && (
+                        <>
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-medium text-muted-foreground">WABA ID</label>
+                            <Input
+                              value={idForm.wabaId}
+                              onChange={(e) => setIdForm((f) => ({ ...f, wabaId: e.target.value }))}
+                              placeholder="e.g. 123456789012345"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-medium text-muted-foreground">Phone Number ID</label>
+                            <Input
+                              value={idForm.phoneNumberId}
+                              onChange={(e) => setIdForm((f) => ({ ...f, phoneNumberId: e.target.value }))}
+                              placeholder="e.g. 987654321098765"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-medium text-muted-foreground">
+                              Embedded Signup App ID (optional)
+                            </label>
+                            <Input
+                              value={idForm.embeddedSignupAppId}
+                              onChange={(e) => setIdForm((f) => ({ ...f, embeddedSignupAppId: e.target.value }))}
+                              placeholder="Meta Tech Provider / BSP App ID"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                          <label className="flex items-center gap-2 text-[11px] text-foreground cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={idForm.coexistenceEnabled}
+                              onChange={(e) => setIdForm((f) => ({ ...f, coexistenceEnabled: e.target.checked }))}
+                            />
+                            Coexistence mode (sync mobile Business App echoes)
+                          </label>
+                        </>
+                      )}
+                      {platform === 'FACEBOOK_LEADS' && (
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-medium text-muted-foreground">Facebook Page ID</label>
+                          <Input
+                            value={idForm.pageId}
+                            onChange={(e) => setIdForm((f) => ({ ...f, pageId: e.target.value }))}
+                            placeholder="e.g. 112233445566"
+                            className="h-8 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                      {platform === 'INSTAGRAM_LEADS' && (
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-medium text-muted-foreground">Instagram Account ID</label>
+                          <Input
+                            value={idForm.igAccountId}
+                            onChange={(e) => setIdForm((f) => ({ ...f, igAccountId: e.target.value }))}
+                            placeholder="e.g. 17841400000000000"
+                            className="h-8 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                      <div className="flex justify-end gap-1.5 pt-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => setEditingIdsPlatform(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 text-xs"
+                          disabled={mockMode || updateConfigMutation.isPending}
+                          onClick={() =>
+                            updateConfigMutation.mutate({
+                              platform,
+                              payload: buildPlatformIdentifiersPayload(platform, idForm, cfg.settings),
+                            })
+                          }
+                        >
+                          Save IDs
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Default Branch Selector */}
                   <div className="space-y-1">

@@ -827,6 +827,176 @@ async function processWhatsAppInboundMessage(webhookEvent, options = {}) {
 }
 
 /**
+ * Processes a WhatsApp Coexistence `smb_message_echoes` webhook event.
+ * Syncs replies sent by staff on the mobile WhatsApp Business App into
+ * `CommunicationLog(channel: "WHATSAPP", direction: "OUTBOUND")` and `MetaMessageLog`.
+ * - Strictly idempotent on `MetaMessageLog.externalMessageId`.
+ * - Never creates a new/duplicate `Student` for unmatched outbound phone numbers.
+ */
+async function processWhatsAppEchoMessage(webhookEvent, options = {}) {
+    const prismaClient = options.prismaClient || prisma;
+    const now = options.now instanceof Date ? options.now : new Date();
+    const echo =
+        webhookEvent?.payload?.message_echo ||
+        (Array.isArray(webhookEvent?.payload?.value?.message_echoes)
+            ? webhookEvent.payload.value.message_echoes[0]
+            : null);
+
+    if (!echo || typeof echo !== "object") {
+        throw AppError.badRequest("Missing message_echo payload in smb_message_echoes event.", "INVALID_ECHO_PAYLOAD");
+    }
+
+    const externalMessageId = echo.id ? String(echo.id).trim() : "";
+    if (!externalMessageId) {
+        throw AppError.badRequest("WhatsApp echo payload missing id.", "MISSING_MESSAGE_ID");
+    }
+
+    const existingLog = await prismaClient.metaMessageLog.findUnique({
+        where: { externalMessageId },
+    });
+    if (existingLog) {
+        return {
+            status: "already_processed",
+            duplicate: true,
+            messageLog: existingLog,
+            studentId: existingLog.studentId,
+        };
+    }
+
+    const toRaw = echo.to ? String(echo.to).trim() : "";
+    if (!toRaw) {
+        throw AppError.badRequest("WhatsApp echo payload missing recipient 'to' phone.", "MISSING_RECIPIENT");
+    }
+
+    const phoneNorm = normalizeToE164(toRaw);
+    const normalizedPhone = phoneNorm.valid ? phoneNorm.e164 : toRaw;
+    const externalUserId = phoneNorm.valid ? phoneNorm.waDigits : toRaw.replace(/\D/g, "") || toRaw;
+
+    const messageType = String(echo.type || "text").trim().toLowerCase();
+    const textBody =
+        messageType === "text"
+            ? String(echo.text?.body || "").trim()
+            : String(echo[messageType]?.caption || echo[messageType]?.filename || `[WhatsApp ${messageType}]`).trim();
+
+    const echoTs = echo.timestamp ? new Date(Number(echo.timestamp) * 1000) : now;
+    const validTs = Number.isNaN(echoTs.getTime()) ? now : echoTs;
+
+    // Match existing Student ONLY (never create a new/duplicate student from an echo)
+    let matchedStudent = null;
+    let matchedBy = null;
+    let branchId = webhookEvent?.branchId || null;
+
+    const existingLink = await prismaClient.metaContactLink.findUnique({
+        where: {
+            platform_externalUserId: {
+                platform: "WHATSAPP_CLOUD",
+                externalUserId,
+            },
+        },
+    });
+    if (existingLink?.studentId) {
+        const linked = await prismaClient.student.findUnique({
+            where: { id: existingLink.studentId },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                assignedCounselorId: true,
+                academicBackground: true,
+                assignedCounselor: { select: { id: true, branchId: true } },
+            },
+        });
+        if (linked) {
+            matchedStudent = linked;
+            matchedBy = "meta_contact_link";
+            branchId = resolveStudentBranchId(linked) || existingLink.branchId || branchId;
+        }
+    }
+
+    if (!matchedStudent) {
+        const dupCheck = await studentService.checkDuplicateStudent(
+            { phone: normalizedPhone || toRaw },
+            SYSTEM_DUP_ACTOR,
+            { prismaClient }
+        );
+        const match = dupCheck?.hasDuplicate && Array.isArray(dupCheck.matches) && dupCheck.matches[0]
+            ? dupCheck.matches[0]
+            : null;
+        if (match) {
+            const stu = await prismaClient.student.findUnique({
+                where: { id: match.id },
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    assignedCounselorId: true,
+                    academicBackground: true,
+                    assignedCounselor: { select: { id: true, branchId: true } },
+                },
+            });
+            if (stu) {
+                matchedStudent = stu;
+                matchedBy = "phone";
+                branchId = resolveStudentBranchId(stu) || branchId;
+            }
+        }
+    }
+
+    const persistEcho = async (tx) => {
+        let commLog = null;
+        if (matchedStudent) {
+            commLog = await tx.communicationLog.create({
+                data: {
+                    studentId: matchedStudent.id,
+                    channel: "WHATSAPP",
+                    direction: "OUTBOUND",
+                    content: `[WhatsApp Business App reply]\n${textBody}`,
+                    authorId: null,
+                },
+            });
+        }
+
+        const messageLog = await tx.metaMessageLog.create({
+            data: {
+                platform: "WHATSAPP_CLOUD",
+                externalMessageId,
+                webhookEventId: webhookEvent?.id || null,
+                studentId: matchedStudent ? matchedStudent.id : null,
+                branchId,
+                communicationLogId: commLog?.id || null,
+                direction: "OUTBOUND",
+                messageType,
+                externalRecipientId: externalUserId,
+                body: textBody || null,
+                deliveryStatus: "SENT",
+                sentAt: validTs,
+                rawMetadata: {
+                    source: "smb_message_echoes",
+                    matchedBy,
+                    unmatched: !matchedStudent,
+                },
+            },
+        });
+
+        return { commLog, messageLog };
+    };
+
+    const { commLog, messageLog } =
+        typeof prismaClient.$transaction === "function"
+            ? await prismaClient.$transaction(persistEcho)
+            : await persistEcho(prismaClient);
+
+    return {
+        status: matchedStudent ? "echo_logged" : "echo_unmatched_logged",
+        duplicate: false,
+        matchedBy,
+        studentId: matchedStudent ? matchedStudent.id : null,
+        messageLog,
+        communicationLog: commLog,
+    };
+}
+
+/**
  * Dispatcher for `whatsapp_business_account` webhook events (called inside `processWebhookEvent`).
  */
 async function processWhatsAppWebhookEvent(eventId, options = {}) {
@@ -838,6 +1008,8 @@ async function processWhatsAppWebhookEvent(eventId, options = {}) {
                 outcome = await processWhatsAppStatusEvent(claimedEvent, options);
             } else if (claimedEvent.eventType === "messages") {
                 outcome = await processWhatsAppInboundMessage(claimedEvent, options);
+            } else if (claimedEvent.eventType === "smb_message_echoes") {
+                outcome = await processWhatsAppEchoMessage(claimedEvent, options);
             } else {
                 outcome = { status: "ignored_event_type", eventType: claimedEvent.eventType };
             }
@@ -1327,6 +1499,131 @@ async function rejectStagedDocument(currentUser, stagedDocId, body = {}, options
     };
 }
 
+async function assertStudentWhatsAppAccess(prismaClient, studentId, currentUser) {
+    if (!currentUser || !ALLOWED_STAFF_ROLES.includes(currentUser.role)) {
+        throw AppError.forbidden("Not authorized to access WhatsApp conversation threads.", "INSUFFICIENT_ROLE");
+    }
+    const student = await prismaClient.student.findUnique({
+        where: { id: studentId },
+        select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            assignedCounselorId: true,
+            academicBackground: true,
+            assignedCounselor: { select: { id: true, branchId: true } },
+        },
+    });
+    if (!student) {
+        throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
+    }
+    if (currentUser.role === "SUPER_ADMIN") return student;
+
+    const actorId = currentUser.userId || currentUser.id;
+    if (currentUser.role === "COUNSELOR") {
+        if (!student.assignedCounselorId || student.assignedCounselorId !== actorId) {
+            throw AppError.forbidden("You can only view WhatsApp threads for students assigned to you.", "FORBIDDEN");
+        }
+        return student;
+    }
+
+    if (!isValidBranchId(currentUser.branchId)) {
+        throw AppError.forbidden(`${currentUser.role} lacks assigned branch context.`, "NO_BRANCH_CONTEXT");
+    }
+    const studentBranchId = resolveStudentBranchId(student);
+    if (!studentBranchId || studentBranchId.trim() !== currentUser.branchId.trim()) {
+        throw AppError.forbidden("Student is outside your branch.", "FORBIDDEN");
+    }
+    return student;
+}
+
+/**
+ * Returns a student's chronological WhatsApp Cloud / Coexistence message thread
+ * (including inbound texts/media, outbound CRM replies, and mobile Business App echoes).
+ */
+async function getStudentWhatsAppThread(currentUser, studentId, options = {}) {
+    const prismaClient = options.prismaClient || prisma;
+    const now = options.now instanceof Date ? options.now : new Date();
+    const student = await assertStudentWhatsAppAccess(prismaClient, studentId, currentUser);
+
+    const phoneNorm = student.phone ? normalizeToE164(student.phone) : { valid: false, waDigits: null, e164: null };
+    let contactLink = null;
+    if (phoneNorm.valid && phoneNorm.waDigits && prismaClient.metaContactLink?.findUnique) {
+        contactLink = await prismaClient.metaContactLink.findUnique({
+            where: {
+                platform_externalUserId: {
+                    platform: "WHATSAPP_CLOUD",
+                    externalUserId: phoneNorm.waDigits,
+                },
+            },
+        });
+    }
+
+    const windowExpires = contactLink?.serviceWindowExpiresAt
+        ? new Date(contactLink.serviceWindowExpiresAt)
+        : null;
+    const serviceWindowOpen = Boolean(windowExpires && windowExpires.getTime() > now.getTime());
+
+    const rows = await prismaClient.metaMessageLog.findMany({
+        where: {
+            studentId: student.id,
+            platform: "WHATSAPP_CLOUD",
+        },
+        orderBy: { createdAt: "asc" },
+        take: Math.min(Number(options.limit) || 100, 200),
+    });
+
+    const messages = (rows || []).map((m) => ({
+        id: m.id,
+        externalMessageId: m.externalMessageId,
+        direction: m.direction,
+        messageType: m.messageType,
+        body: m.body || "",
+        deliveryStatus: m.deliveryStatus,
+        isEcho: m.rawMetadata?.source === "smb_message_echoes",
+        errorCode: m.errorCode || null,
+        errorMessage: m.errorMessage || null,
+        timestamp: (m.sentAt || m.createdAt || now) instanceof Date
+            ? (m.sentAt || m.createdAt).toISOString()
+            : String(m.sentAt || m.createdAt),
+    }));
+
+    return {
+        studentId: student.id,
+        normalizedPhone: phoneNorm.valid ? phoneNorm.e164 : student.phone || null,
+        serviceWindowOpen,
+        serviceWindowExpiresAt: windowExpires ? windowExpires.toISOString() : null,
+        messages,
+    };
+}
+
+/**
+ * Staff-scoped reply endpoint wrapper for the Student Profile WhatsApp thread view.
+ * Enforces role/branch/assigned-student isolation AND the 24h customer service window.
+ */
+async function sendStudentWhatsAppReply(currentUser, studentId, body = {}, options = {}) {
+    const prismaClient = options.prismaClient || prisma;
+    const student = await assertStudentWhatsAppAccess(prismaClient, studentId, currentUser);
+    const toPhone = (typeof body.to === "string" && body.to.trim()) || student.phone;
+    if (!toPhone) {
+        throw AppError.badRequest("Student does not have a valid WhatsApp phone number.", "INVALID_PHONE");
+    }
+    return sendWhatsAppMessage(
+        currentUser,
+        {
+            to: toPhone,
+            type: body.type || "text",
+            text: body.text,
+            templateName: body.templateName,
+            languageCode: body.languageCode,
+            components: body.components,
+            studentId: student.id,
+        },
+        options
+    );
+}
+
 module.exports = {
     MAX_MEDIA_SIZE_BYTES,
     ALLOWED_MEDIA_MIME_TYPES,
@@ -1334,9 +1631,12 @@ module.exports = {
     downloadWhatsAppMedia,
     processWhatsAppStatusEvent,
     processWhatsAppInboundMessage,
+    processWhatsAppEchoMessage,
     processWhatsAppWebhookEvent,
     scheduleWhatsAppEventProcessing,
     sendWhatsAppMessage,
+    getStudentWhatsAppThread,
+    sendStudentWhatsAppReply,
     listStagedDocuments,
     approveStagedDocument,
     rejectStagedDocument,

@@ -27,6 +27,18 @@ router.post(
     metaIntegrationController.rejectStagedDocument
 );
 
+// ─── WhatsApp Coexistence Thread & Reply API (Role & Branch Scoped) ──────────
+router.get(
+    "/whatsapp/students/:studentId/thread",
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+    metaIntegrationController.getWhatsAppThread
+);
+router.post(
+    "/whatsapp/students/:studentId/messages",
+    requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+    metaIntegrationController.sendWhatsAppReply
+);
+
 // Strict SUPER_ADMIN-only RBAC for all configuration, readiness, and webhook event APIs
 router.use(requireRole("SUPER_ADMIN"));
 

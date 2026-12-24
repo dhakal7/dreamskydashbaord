@@ -193,10 +193,11 @@ function extractWebhookEvents(payload) {
                 if (objectType === "whatsapp_business_account") {
                     const messages = Array.isArray(val.messages) ? val.messages : [];
                     const statuses = Array.isArray(val.statuses) ? val.statuses : [];
+                    const messageEchoes = Array.isArray(val.message_echoes) ? val.message_echoes : [];
                     const metadata = val.metadata || null;
                     const contacts = val.contacts || null;
 
-                    if (messages.length > 0 || statuses.length > 0) {
+                    if (messages.length > 0 || statuses.length > 0 || messageEchoes.length > 0) {
                         for (const msg of messages) {
                             const msgId = msg && msg.id ? String(msg.id).trim() : "";
                             const unitPayload = {
@@ -215,6 +216,28 @@ function extractWebhookEvents(payload) {
                                     ? `wa_msg:${msgId}`
                                     : hashDedupKey("wa_msg", unitPayload),
                                 dedupSource: msgId ? "EXTERNAL_ID" : "PAYLOAD_HASH",
+                                payload: unitPayload,
+                            });
+                        }
+
+                        for (const echo of messageEchoes) {
+                            const echoId = echo && echo.id ? String(echo.id).trim() : "";
+                            const unitPayload = {
+                                object: objectType,
+                                entryId,
+                                field: field || "smb_message_echoes",
+                                metadata,
+                                contacts,
+                                message_echo: echo,
+                            };
+                            extracted.push({
+                                platform: "WHATSAPP_CLOUD",
+                                objectType,
+                                eventType: "smb_message_echoes",
+                                externalEventId: echoId
+                                    ? `wa_echo:${echoId}`
+                                    : hashDedupKey("wa_echo", unitPayload),
+                                dedupSource: echoId ? "EXTERNAL_ID" : "PAYLOAD_HASH",
                                 payload: unitPayload,
                             });
                         }

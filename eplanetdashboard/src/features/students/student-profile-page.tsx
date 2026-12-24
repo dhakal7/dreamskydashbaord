@@ -33,6 +33,7 @@ import { EditStudyPreferencesDialog } from './components/section-edit-dialogs'
 import { isStudentIntakeMissing } from './lib/intake-options'
 import { TrashLeadDialog } from '@/features/leads/components/trash-lead-dialog'
 import { WhatsAppMessageDialog } from './components/whatsapp-message-dialog'
+import { WhatsAppThreadCard } from './components/whatsapp-thread-card'
 import { normalizeWhatsAppPhone } from '@/lib/whatsapp'
 
 const tabs = [
@@ -46,6 +47,7 @@ const tabs = [
   { id: 'visa', label: 'Visa' },
   { id: 'lifecycle', label: 'Lifecycle' },
   { id: 'activity', label: 'Activity' },
+  { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'timeline', label: 'Timeline' },
 ]
 
@@ -55,7 +57,9 @@ export default function StudentProfilePage() {
   const currentUser = useAuthStore((s) => s.currentUser)
   const isAdmin = currentUser.role === 'super_admin' || currentUser.role === 'branch_admin'
   const canViewApplications = hasPermission(currentUser?.role ?? 'student', 'applications.view')
+  const canViewWhatsAppTab = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser?.role ?? '')
   const visibleTabs = tabs.filter((tab) => tab.id !== 'applications' || canViewApplications)
+  const renderedTabs = visibleTabs.filter((tab) => tab.id !== 'whatsapp' || canViewWhatsAppTab)
   const mockStudents = useStudentsStore((s) => s.students)
   const deleteMutation = useDeleteStudent()
   const resendMutation = useResendCredentials()
@@ -275,7 +279,7 @@ export default function StudentProfilePage() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="overflow-x-auto pb-1 -mb-1">
           <TabsList className="w-full justify-start sm:w-auto h-10 min-w-max">
-            {visibleTabs.map((tab) => (
+            {renderedTabs.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id}>
                 {tab.label}
               </TabsTrigger>
@@ -296,6 +300,15 @@ export default function StudentProfilePage() {
           <TabsContent value="visa"><VisaTab student={student} apiStudent={apiStudent} /></TabsContent>
           <TabsContent value="lifecycle"><LifecycleTab student={student} /></TabsContent>
           <TabsContent value="activity"><ActivityTab student={student} /></TabsContent>
+          {canViewWhatsAppTab && (
+            <TabsContent value="whatsapp">
+              <WhatsAppThreadCard
+                studentId={student.id}
+                studentName={student.name}
+                studentPhone={student.phone}
+              />
+            </TabsContent>
+          )}
           <TabsContent value="timeline"><TimelineTab student={student} /></TabsContent>
         </div>
       </Tabs>

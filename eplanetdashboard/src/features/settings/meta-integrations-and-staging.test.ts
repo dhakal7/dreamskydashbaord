@@ -7,7 +7,13 @@ import {
   canAccessMetaSettings,
   maskTokenFingerprint,
   canRetryWebhookEvent,
+  buildPlatformIdentifiersPayload,
 } from '@/features/settings/components/meta-integrations-panel'
+import {
+  formatMessageSourceLabel,
+  canSendFreeFormReply,
+  canSendTemplateReply,
+} from '@/features/students/components/whatsapp-thread-card'
 import {
   STAGED_DOCUMENT_TYPES,
   formatStagedFileSize,
@@ -80,5 +86,43 @@ describe('Phase 2C Step 3 — Meta Integrations Panel & Staged Documents Review 
     expect(formatStagedFileSize(512)).toBe('1 KB')
     expect(formatStagedFileSize(20480)).toBe('20 KB')
     expect(formatStagedFileSize(2 * 1024 * 1024)).toBe('2.00 MB')
+  })
+
+  it('builds Coexistence platform ID payloads for wabaId, phoneNumberId, pageId, and igAccountId', () => {
+    expect(
+      buildPlatformIdentifiersPayload(
+        'WHATSAPP_CLOUD',
+        {
+          wabaId: ' 123456 ',
+          phoneNumberId: ' 987654 ',
+          coexistenceEnabled: true,
+          embeddedSignupAppId: ' app-001 ',
+        },
+        { existingKey: 'keep' }
+      )
+    ).toEqual({
+      wabaId: '123456',
+      phoneNumberId: '987654',
+      settings: {
+        existingKey: 'keep',
+        coexistenceEnabled: true,
+        embeddedSignupAppId: 'app-001',
+      },
+    })
+
+    expect(buildPlatformIdentifiersPayload('FACEBOOK_LEADS', { pageId: ' 555 ' })).toEqual({ pageId: '555' })
+    expect(buildPlatformIdentifiersPayload('INSTAGRAM_LEADS', { igAccountId: ' 777 ' })).toEqual({ igAccountId: '777' })
+  })
+
+  it('labels inbound, Business App echo, and CRM Cloud API messages and enforces 24h reply composer gating', () => {
+    expect(formatMessageSourceLabel({ direction: 'INBOUND', isEcho: false })).toBe('Student')
+    expect(formatMessageSourceLabel({ direction: 'OUTBOUND', isEcho: true })).toBe('Business App')
+    expect(formatMessageSourceLabel({ direction: 'OUTBOUND', isEcho: false })).toBe('CRM Cloud API')
+
+    expect(canSendFreeFormReply(true, 'Hello!')).toBe(true)
+    expect(canSendFreeFormReply(true, '   ')).toBe(false)
+    expect(canSendFreeFormReply(false, 'Hello!')).toBe(false)
+    expect(canSendTemplateReply('followup_reminder')).toBe(true)
+    expect(canSendTemplateReply('   ')).toBe(false)
   })
 })

@@ -87,7 +87,9 @@ const receiveMetaWebhook = async (req, res, next) => {
                     if (scheduled) scheduledLeadEvents.push(evt.id);
                 } else if (
                     evt.platform === "WHATSAPP_CLOUD" &&
-                    (evt.eventType === "messages" || evt.eventType === "statuses")
+                    (evt.eventType === "messages" ||
+                        evt.eventType === "statuses" ||
+                        evt.eventType === "smb_message_echoes")
                 ) {
                     const scheduled = whatsappCloudService.scheduleWhatsAppEventProcessing(evt.id);
                     if (scheduled) scheduledWhatsAppEvents.push(evt.id);

@@ -83,7 +83,9 @@ async function runMetaWebhookRetrySweep(options = {}) {
             (evt.platform === "FACEBOOK_LEADS" || evt.platform === "INSTAGRAM_LEADS");
         const isWhatsApp =
             evt.platform === "WHATSAPP_CLOUD" &&
-            (evt.eventType === "messages" || evt.eventType === "statuses");
+            (evt.eventType === "messages" ||
+                evt.eventType === "statuses" ||
+                evt.eventType === "smb_message_echoes");
 
         // Skip deferred platforms (e.g., INSTAGRAM_DM Phase 3B) or unrecognized event types
         if (!isLeadgen && !isWhatsApp) {
