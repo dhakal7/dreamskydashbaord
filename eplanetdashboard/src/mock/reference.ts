@@ -23,6 +23,42 @@ export const countries: Country[] = [
     popularCourses: ['Agriculture', 'IT', 'Hospitality'], visaDifficulty: 'easy', avgTuitionUsd: 19500,
   },
   {
+    id: 'c-mt', name: 'Malta', code: 'MT', flag: '🇲🇹', universityCount: 0, studentCount: 18,
+    popularCourses: ['Hospitality', 'Business Management', 'IT'], visaDifficulty: 'easy', avgTuitionUsd: 8500,
+  },
+  {
+    id: 'c-cy', name: 'Cyprus', code: 'CY', flag: '🇨🇾', universityCount: 0, studentCount: 15,
+    popularCourses: ['Tourism', 'Business Administration', 'Nursing'], visaDifficulty: 'easy', avgTuitionUsd: 7000,
+  },
+  {
+    id: 'c-fr', name: 'France', code: 'FR', flag: '🇫🇷', universityCount: 0, studentCount: 22,
+    popularCourses: ['Luxury Brand Management', 'MBA', 'Culinary Arts'], visaDifficulty: 'moderate', avgTuitionUsd: 11000,
+  },
+  {
+    id: 'c-es', name: 'Spain', code: 'ES', flag: '🇪🇸', universityCount: 0, studentCount: 14,
+    popularCourses: ['International Business', 'Hospitality', 'Architecture'], visaDifficulty: 'moderate', avgTuitionUsd: 9500,
+  },
+  {
+    id: 'c-de', name: 'Germany', code: 'DE', flag: '🇩🇪', universityCount: 0, studentCount: 19,
+    popularCourses: ['Mechanical Engineering', 'Data Science', 'Automotive'], visaDifficulty: 'moderate', avgTuitionUsd: 6000,
+  },
+  {
+    id: 'c-ie', name: 'Ireland', code: 'IE', flag: '🇮🇪', universityCount: 0, studentCount: 16,
+    popularCourses: ['Computer Science', 'Pharmaceuticals', 'Finance'], visaDifficulty: 'moderate', avgTuitionUsd: 15000,
+  },
+  {
+    id: 'c-it', name: 'Italy', code: 'IT', flag: '🇮🇹', universityCount: 0, studentCount: 11,
+    popularCourses: ['Design', 'Architecture', 'Economics'], visaDifficulty: 'moderate', avgTuitionUsd: 8000,
+  },
+  {
+    id: 'c-jp', name: 'Japan', code: 'JP', flag: '🇯🇵', universityCount: 0, studentCount: 27,
+    popularCourses: ['Japanese Language', 'Robotics', 'IT'], visaDifficulty: 'moderate', avgTuitionUsd: 9000,
+  },
+  {
+    id: 'c-kr', name: 'South Korea', code: 'KR', flag: '🇰🇷', universityCount: 0, studentCount: 21,
+    popularCourses: ['Korean Studies', 'Media', 'Engineering'], visaDifficulty: 'moderate', avgTuitionUsd: 8500,
+  },
+  {
     id: 'c-other', name: 'Other', code: 'OTHER', flag: '🌐', universityCount: 0, studentCount: 0,
     popularCourses: ['Language', 'General'], visaDifficulty: 'moderate', avgTuitionUsd: 15000,
   },

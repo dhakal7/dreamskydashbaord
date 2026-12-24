@@ -577,7 +577,7 @@ export default function ApplicationDetailPage() {
                   <span>{app.universityName}</span>
                 </span>
                 <span className="text-xs text-muted-foreground block mt-0.5">
-                  Ranking: <span className="font-semibold text-foreground">#{uni?.ranking || 'N/A'}</span>
+                  Ranking: <span className="font-semibold text-foreground">{uni?.ranking ? `#${uni.ranking}` : 'N/A'}</span>
                 </span>
               </div>
 

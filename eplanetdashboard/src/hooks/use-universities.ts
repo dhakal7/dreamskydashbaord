@@ -76,7 +76,7 @@ export function useCountryOptions(params: CountryListParams = {}): {
       : (query.data?.countries ?? [])
 
     return (raw as any[])
-      .filter((c) => c && c.name && c.isActive !== false)
+      .filter((c) => c && c.name && c.isActive !== false && String(c.code || '').toUpperCase() !== 'OTHER')
       .map((c) => ({
         id: String(c.id),
         name: String(c.name),
@@ -140,7 +140,41 @@ export function useCreateUniversity() {
       if (isMockMode()) return Promise.resolve(null as never)
       return universityApi.create(body)
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: universityKeys.lists() }); toast.success('University created') },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.lists() })
+      qc.invalidateQueries({ queryKey: universityKeys.countries() })
+      toast.success('University created')
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+}
+
+export function useUpdateUniversity() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof universityApi.update>[1] }) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return universityApi.update(id, body)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.all })
+      toast.success('University updated')
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+}
+
+export function useDeleteUniversity() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return universityApi.remove(id)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: universityKeys.all })
+      toast.success('University deleted')
+    },
     onError: (err: Error) => toast.error(err.message),
   })
 }

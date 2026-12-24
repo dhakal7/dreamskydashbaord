@@ -97,7 +97,11 @@ export const leadColumns: ColumnDef<Lead, any>[] = [
   {
     accessorKey: 'nextFollowUp',
     header: 'Next Follow-up',
-    cell: ({ row }) => <span className="text-xs text-muted-foreground font-tabular">{dayjs(row.original.nextFollowUp).format('MMM D, YYYY')}</span>,
+    cell: ({ row }) => (
+      <span className="text-xs text-muted-foreground font-tabular">
+        {row.original.nextFollowUp ? dayjs(row.original.nextFollowUp).format('MMM D, YYYY') : '—'}
+      </span>
+    ),
   },
 ]
 

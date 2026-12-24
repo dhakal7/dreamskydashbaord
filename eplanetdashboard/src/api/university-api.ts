@@ -40,13 +40,17 @@ export interface ApiUniversity {
   name: string
   countryId: string
   city: string | null
-  logoUrl: string | null
-  websiteUrl: string | null
+  logoUrl?: string | null
+  website?: string | null
+  websiteUrl?: string | null
   ranking: number | null
-  isActive: boolean
+  visaSuccessRate?: number | string | null
+  acceptanceRate?: number | null
+  isActive?: boolean
   createdAt: string
   country?: ApiCountry
   courses?: ApiCourse[]
+  _count?: { courses?: number }
 }
 
 export interface UniversityListParams {
@@ -132,7 +136,7 @@ export const universityApi = {
   getCourses(id: string): Promise<ApiCourse[]> {
     return api.get(`/universities/${id}/courses`)
   },
-  create(body: Omit<ApiUniversity, 'id' | 'createdAt' | 'country' | 'courses'>): Promise<ApiUniversity> {
+  create(body: Partial<Omit<ApiUniversity, 'id' | 'createdAt' | 'country' | 'courses'>> & { name: string; countryId: string }): Promise<ApiUniversity> {
     return api.post('/universities', body)
   },
   update(id: string, body: Partial<ApiUniversity>): Promise<ApiUniversity> {

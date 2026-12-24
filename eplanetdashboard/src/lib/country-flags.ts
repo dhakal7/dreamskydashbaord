@@ -8,6 +8,27 @@ export const FALLBACK_FLAG = '🌐'
 
 const CODE_ALIASES: Record<string, string> = {
   UK: 'GB',
+  GBR: 'GB',
+  AUS: 'AU',
+  CAN: 'CA',
+  NZL: 'NZ',
+  USA: 'US',
+  MLT: 'MT',
+  CYP: 'CY',
+  FRA: 'FR',
+  ESP: 'ES',
+  DEU: 'DE',
+  IRL: 'IE',
+  ITA: 'IT',
+  NLD: 'NL',
+  PRT: 'PT',
+  FIN: 'FI',
+  DNK: 'DK',
+  SWE: 'SE',
+  NOR: 'NO',
+  JPN: 'JP',
+  KOR: 'KR',
+  ARE: 'AE',
 }
 
 const NAME_TO_CODE: Record<string, string> = {
@@ -35,7 +56,9 @@ const NAME_TO_CODE: Record<string, string> = {
   'finland': 'FI',
   'norway': 'NO',
   'cyprus': 'CY',
+  'republic of cyprus': 'CY',
   'malta': 'MT',
+  'republic of malta': 'MT',
   'dubai': 'AE',
   'uae': 'AE',
   'united arab emirates': 'AE',

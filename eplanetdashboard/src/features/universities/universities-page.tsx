@@ -17,8 +17,53 @@ import { UniversityDialog } from './components/university-dialog'
 import type { University } from '@/types'
 
 import { isMockMode } from '@/lib/api-client'
-import { useUniversities } from '@/hooks/use-universities'
+import { useUniversities, useDeleteUniversity } from '@/hooks/use-universities'
 import { getCountryFlag } from '@/lib/country-flags'
+
+export function adaptApiUniversity(u: any): University {
+  const rawRanking = u.ranking
+  const ranking =
+    typeof rawRanking === 'number' && Number.isFinite(rawRanking) && rawRanking > 0
+      ? rawRanking
+      : null
+
+  const rawRate = u.acceptanceRate ?? u.visaSuccessRate
+  const parsedRate =
+    rawRate !== null && rawRate !== undefined && String(rawRate).trim() !== ''
+      ? Number(rawRate)
+      : null
+  const acceptanceRate =
+    parsedRate !== null && Number.isFinite(parsedRate) && parsedRate >= 0
+      ? parsedRate
+      : null
+
+  const flag = getCountryFlag({
+    code: u.country?.code,
+    name: u.country?.name,
+    flag: u.country?.flagUrl ?? u.country?.flag,
+  })
+
+  return {
+    id: u.id,
+    name: u.name,
+    countryId: u.countryId,
+    countryName: u.country?.name ?? 'Country',
+    flag,
+    city: u.city ?? '—',
+    ranking,
+    logoInitial: (u.name?.trim()?.[0] ?? 'U').toUpperCase(),
+    scholarshipAvailable: typeof u.scholarshipAvailable === 'boolean' ? u.scholarshipAvailable : false,
+    scholarshipDetail: u.scholarshipDetail ?? undefined,
+    applicationDeadline: u.applicationDeadline ?? '—',
+    acceptanceRate,
+    tuitionFromUsd: typeof u.tuitionFromUsd === 'number' ? u.tuitionFromUsd : 0,
+    intakes: Array.isArray(u.intakes) ? u.intakes : [],
+    courseCount:
+      typeof u.courseCount === 'number'
+        ? u.courseCount
+        : (u._count?.courses ?? (Array.isArray(u.courses) ? u.courses.length : 0)),
+  }
+}
 
 export default function UniversitiesPage() {
   const [searchParams] = useSearchParams()
@@ -27,6 +72,7 @@ export default function UniversitiesPage() {
   const canManage = hasPermission(currentUser.role, 'universities.manage')
   const { universities: storeUniversities, removeUniversity } = useUniversitiesStore()
   const { data: apiUniData } = useUniversities()
+  const deleteUniversityMutation = useDeleteUniversity()
   const courses = useCoursesStore((s) => s.courses)
 
   const rawUnis = Array.isArray(apiUniData)
@@ -34,23 +80,8 @@ export default function UniversitiesPage() {
     : (apiUniData?.universities ?? [])
 
   const isMock = isMockMode()
-  const universities = !isMock
-    ? rawUnis.map((u: any) => ({
-        id: u.id,
-        name: u.name,
-        countryId: u.countryId,
-        countryName: u.country?.name ?? 'Country',
-        flag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
-        countryFlag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
-        city: u.city ?? 'City',
-        logo: u.logoUrl ?? undefined,
-        website: u.websiteUrl ?? '',
-        qsRanking: u.ranking ?? 500,
-        scholarshipAvailable: true,
-        scholarshipDetails: 'Available',
-        tuitionFromUsd: 15000,
-        isActive: u.isActive,
-      }))
+  const universities: University[] = !isMock
+    ? rawUnis.map((u: any) => adaptApiUniversity(u))
     : storeUniversities
 
 
@@ -74,8 +105,9 @@ export default function UniversitiesPage() {
 
   const totalCount = filtered.length
   const scholarshipCount = filtered.filter((u) => u.scholarshipAvailable).length
-  const avgTuition = filtered.length > 0
-    ? Math.round(filtered.reduce((sum, u) => sum + u.tuitionFromUsd, 0) / filtered.length)
+  const unisWithTuition = filtered.filter((u) => u.tuitionFromUsd > 0)
+  const avgTuition = unisWithTuition.length > 0
+    ? Math.round(unisWithTuition.reduce((sum, u) => sum + u.tuitionFromUsd, 0) / unisWithTuition.length)
     : 0
   const uniqueCountries = new Set(filtered.map((u) => u.countryName)).size
 
@@ -120,7 +152,11 @@ export default function UniversitiesPage() {
       return
     }
     if (window.confirm(`Remove ${uni.name}? This cannot be undone.`)) {
-      removeUniversity(uni.id)
+      if (!isMockMode()) {
+        deleteUniversityMutation.mutate(uni.id)
+      } else {
+        removeUniversity(uni.id)
+      }
     }
   }
 

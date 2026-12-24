@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isMockMode } from '@/lib/api-client'
 import { followUpApi, type FollowUpListParams, type CreateFollowUpBody, type UpdateFollowUpBody } from '@/api/followup-api'
+import { studentKeys } from '@/hooks/use-students'
 
 export const followUpKeys = {
   all: ['follow-ups'] as const,
@@ -42,6 +43,7 @@ export function useCreateFollowUp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: followUpKeys.lists() })
+      queryClient.invalidateQueries({ queryKey: studentKeys.all })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success('Follow-up logged')
     },
@@ -58,6 +60,7 @@ export function useUpdateFollowUp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: followUpKeys.all })
+      queryClient.invalidateQueries({ queryKey: studentKeys.all })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success('Follow-up updated')
     },
@@ -74,6 +77,7 @@ export function useCancelFollowUp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: followUpKeys.all })
+      queryClient.invalidateQueries({ queryKey: studentKeys.all })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success('Follow-up reminder cancelled')
     },

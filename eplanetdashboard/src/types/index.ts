@@ -124,12 +124,12 @@ export interface University {
   countryName: string
   flag: string
   city: string
-  ranking: number
+  ranking: number | null
   logoInitial: string
   scholarshipAvailable: boolean
   scholarshipDetail?: string
   applicationDeadline: string
-  acceptanceRate: number
+  acceptanceRate: number | null
   tuitionFromUsd: number
   intakes: string[]
   courseCount: number

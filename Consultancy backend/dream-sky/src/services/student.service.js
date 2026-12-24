@@ -18,7 +18,32 @@ const isValidTransition = (from, to) => {
     return toIdx > fromIdx; // forward only
 };
 
-// ─── Lead Stage Resolution ────────────────────────────────────────────────────
+// ─── Lead Stage & Follow-Up Resolution ────────────────────────────────────────
+const resolveNextFollowUpAt = (student) => {
+    if (!student || typeof student !== "object") return null;
+    if (student.nextFollowUpAt) {
+        const dt = new Date(student.nextFollowUpAt);
+        if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+    }
+    if (Array.isArray(student.communicationLogs)) {
+        for (const log of student.communicationLogs) {
+            if (log && log.nextFollowUpAt) {
+                const dt = new Date(log.nextFollowUpAt);
+                if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+            }
+        }
+    }
+    if (Array.isArray(student.appointments)) {
+        for (const appt of student.appointments) {
+            if (appt && appt.type === "FOLLOW_UP" && appt.status !== "CANCELLED" && appt.datetime) {
+                const dt = new Date(appt.datetime);
+                if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+            }
+        }
+    }
+    return null;
+};
+
 const resolveLeadStage = (student) => {
     if (!student) return null;
     // Post-enrollment students (ENROLLED, APPLIED, VISA_APPROVED, DEPARTED, LOST) are not leads
@@ -26,11 +51,28 @@ const resolveLeadStage = (student) => {
         return null;
     }
     const bg = student.academicBackground;
-    if (bg && typeof bg === "object" && bg.leadStage) {
-        return String(bg.leadStage).toUpperCase().replace(/-/g, "_");
+    const rawFromBg = (bg && typeof bg === "object" && bg.leadStage)
+        ? String(bg.leadStage).trim().toUpperCase().replace(/-/g, "_")
+        : "";
+    const rawFromCol = student.leadStage
+        ? String(student.leadStage).trim().toUpperCase().replace(/-/g, "_")
+        : "";
+    const rawStage = rawFromBg || rawFromCol;
+
+    const hasScheduledFollowUp = Boolean(resolveNextFollowUpAt(student));
+    const hasAssignedCounselor = Boolean(
+        (typeof student.assignedCounselorId === "string" && student.assignedCounselorId.trim().length > 0) ||
+        (student.assignedCounselor && typeof student.assignedCounselor === "object" && student.assignedCounselor.id)
+    );
+
+    if (hasScheduledFollowUp && (!rawStage || rawStage === "NEW" || rawStage === "ASSIGNED")) {
+        return "FOLLOW_UP";
     }
-    if (student.leadStage) {
-        return String(student.leadStage).toUpperCase().replace(/-/g, "_");
+    if (hasAssignedCounselor && (!rawStage || rawStage === "NEW")) {
+        return "ASSIGNED";
+    }
+    if (rawStage) {
+        return rawStage;
     }
     if (student.currentStage === "PROSPECT") return "COUNSELLING";
     if (student.currentStage === "LEAD") return "NEW";
@@ -110,6 +152,18 @@ const SAFE_STUDENT_SELECT = {
             class: { select: { id: true, name: true, subject: true, schedule: true } },
         },
     },
+    communicationLogs: {
+        where: { nextFollowUpAt: { not: null } },
+        select: { id: true, nextFollowUpAt: true, createdAt: true },
+        orderBy: { nextFollowUpAt: "desc" },
+        take: 1,
+    },
+    appointments: {
+        where: { status: "SCHEDULED", type: "FOLLOW_UP" },
+        select: { id: true, datetime: true, type: true, status: true },
+        orderBy: { datetime: "desc" },
+        take: 1,
+    },
 };
 
 const formatStudentRecord = (student) => {
@@ -138,6 +192,7 @@ const formatStudentRecord = (student) => {
         isClassOnly,
         leadCategory,
         leadStage: resolveLeadStage(student),
+        nextFollowUpAt: resolveNextFollowUpAt(student),
         trashReason: isTrashed ? (bg.trashReason || student.trashReason || null) : null,
         trashedAt: isTrashed ? (bg.trashedAt || student.trashedAt || student.updatedAt || null) : null,
         trashedById: isTrashed ? (bg.trashedById || student.trashedById || null) : null,
@@ -241,6 +296,18 @@ const LIST_SELECT = {
             enrolledAt: true,
             class: { select: { id: true, name: true, subject: true, schedule: true } },
         },
+    },
+    communicationLogs: {
+        where: { nextFollowUpAt: { not: null } },
+        select: { id: true, nextFollowUpAt: true, createdAt: true },
+        orderBy: { nextFollowUpAt: "desc" },
+        take: 1,
+    },
+    appointments: {
+        where: { status: "SCHEDULED", type: "FOLLOW_UP" },
+        select: { id: true, datetime: true, type: true, status: true },
+        orderBy: { datetime: "desc" },
+        take: 1,
     },
 };
 
@@ -454,7 +521,9 @@ const createStudent = async (data, currentUser = null) => {
     const initialLeadStage = isPreEnrollmentStage
         ? (data.leadStage
             ? String(data.leadStage).toUpperCase().replace(/-/g, "_")
-            : (initialStage === "PROSPECT" ? "COUNSELLING" : "NEW"))
+            : (initialStage === "PROSPECT"
+                ? "COUNSELLING"
+                : (effectiveCounselorId ? "ASSIGNED" : "NEW")))
         : null;
     const existingBg = (typeof data.academicBackground === "object" && data.academicBackground !== null)
         ? { ...data.academicBackground }
@@ -1234,16 +1303,25 @@ const updateStudent = async (id, data, currentUser = null) => {
     if (data.notes !== undefined) update.notes = data.notes;
     const hasIncomingBg = data.academicBackground !== undefined;
     const hasIncomingIntake = data.intendedIntake !== undefined;
+    const currentBgObj = (student.academicBackground && typeof student.academicBackground === "object")
+        ? student.academicBackground
+        : {};
+    const currentNormalizedLeadStage = currentBgObj.leadStage
+        ? String(currentBgObj.leadStage).trim().toUpperCase().replace(/-/g, "_")
+        : "";
+    const isAssigningCounselorToNewLead =
+        Boolean(update.assignedCounselorId) &&
+        ["LEAD", "PROSPECT"].includes(student.currentStage) &&
+        (!currentNormalizedLeadStage || currentNormalizedLeadStage === "NEW");
+
     if (hasIncomingIntake) {
         update.intendedIntake =
             typeof data.intendedIntake === "string" && data.intendedIntake.trim()
                 ? data.intendedIntake.trim()
                 : null;
     }
-    if (hasIncomingBg || hasIncomingIntake) {
-        const bg = (student.academicBackground && typeof student.academicBackground === "object")
-            ? student.academicBackground
-            : {};
+    if (hasIncomingBg || hasIncomingIntake || isAssigningCounselorToNewLead) {
+        const bg = currentBgObj;
         const incomingBg = (hasIncomingBg && data.academicBackground && typeof data.academicBackground === "object")
             ? data.academicBackground
             : {};
@@ -1267,7 +1345,10 @@ const updateStudent = async (id, data, currentUser = null) => {
             if (currentUser?.role === "COUNSELOR" && requestedLeadStage === "ASSIGNED" && existingLeadStage !== "ASSIGNED") {
                 throw AppError.forbidden("Counselors cannot move leads into the Assigned stage.", "FORBIDDEN");
             }
-            update.academicBackground.leadStage = incomingBg.leadStage || existingLeadStage;
+            const nextLeadStage = incomingBg.leadStage
+                ? incomingBg.leadStage
+                : (isAssigningCounselorToNewLead ? "ASSIGNED" : existingLeadStage);
+            update.academicBackground.leadStage = nextLeadStage;
             if (!update.academicBackground.leadStage) delete update.academicBackground.leadStage;
         } else {
             delete update.academicBackground.leadStage;

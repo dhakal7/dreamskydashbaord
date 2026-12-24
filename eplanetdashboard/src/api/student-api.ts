@@ -19,6 +19,7 @@ export interface ApiStudent {
   nationality: string | null
   currentStage: string
   leadStage?: string
+  nextFollowUpAt?: string | null
   source: string | null
   intendedIntake?: string | null
   isIntakeMissing?: boolean

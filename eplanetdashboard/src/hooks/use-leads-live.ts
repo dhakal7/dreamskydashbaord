@@ -13,24 +13,56 @@ import { isMockMode } from '@/lib/api-client'
 import { studentApi, type CreateStudentBody } from '@/api/student-api'
 import { resolveStudentOwnershipBranchId } from '@/lib/student-adapter'
 import { studentKeys, useStudents, useTrashStudents } from '@/hooks/use-students'
+import { followUpKeys } from '@/hooks/use-followups'
 import { useAuthStore } from '@/store/auth-store'
 import { resolveLeadCategory } from '@/lib/lead-category'
 import type { Lead, LeadStage, LeadSource, LeadCategory, StudentEnrollmentSummary } from '@/types'
 
-// ── Stage mapping: backend stage → frontend lead stage ──────────────────────
+// ── Stage & Follow-Up mapping: backend stage → frontend lead stage ──────────
 
-function resolveFrontendLeadStage(student: any): LeadStage {
+export function resolveNextFollowUpFromStudent(student: any): string {
+  if (!student || typeof student !== 'object') return ''
+  if (typeof student.nextFollowUpAt === 'string' && student.nextFollowUpAt.trim()) {
+    const dt = new Date(student.nextFollowUpAt)
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString()
+  }
+  if (Array.isArray(student.communicationLogs)) {
+    for (const log of student.communicationLogs) {
+      if (log?.nextFollowUpAt) {
+        const dt = new Date(log.nextFollowUpAt)
+        if (!Number.isNaN(dt.getTime())) return dt.toISOString()
+      }
+    }
+  }
+  if (Array.isArray(student.appointments)) {
+    for (const appt of student.appointments) {
+      if (appt?.type === 'FOLLOW_UP' && appt?.status !== 'CANCELLED' && appt?.datetime) {
+        const dt = new Date(appt.datetime)
+        if (!Number.isNaN(dt.getTime())) return dt.toISOString()
+      }
+    }
+  }
+  return ''
+}
+
+export function resolveFrontendLeadStage(student: any): LeadStage {
   if (student.isActive === false) return 'trash'
   const raw = student.academicBackground?.leadStage || student.leadStage
-  if (raw) {
-    const lower = String(raw).toLowerCase().replace(/-/g, '_')
-    if (lower === 'new') return 'new'
-    if (lower === 'follow_up' || lower === 'followup' || lower === 'contacted') return 'follow_up'
-    if (lower === 'assigned' || lower === 'counseling' || lower === 'counselling') return 'assigned'
-    if (lower === 'not_contracted') return 'not_contracted'
-    if (lower === 'interested') return 'interested'
+  const lower = raw ? String(raw).trim().toLowerCase().replace(/-/g, '_') : ''
+  const hasScheduledFollowUp = Boolean(resolveNextFollowUpFromStudent(student))
+  const hasAssignedCounselor = Boolean(
+    (typeof student.assignedCounselorId === 'string' && student.assignedCounselorId.trim().length > 0) ||
+    student.assignedCounselor?.id
+  )
+
+  if (lower === 'follow_up' || lower === 'followup' || lower === 'contacted') return 'follow_up'
+  if (lower === 'not_contracted') return 'not_contracted'
+  if (lower === 'interested') return 'interested'
+  if (lower === 'assigned' || lower === 'counseling' || lower === 'counselling') {
+    return hasScheduledFollowUp ? 'follow_up' : 'assigned'
   }
-  if (student.assignedCounselorId) return 'assigned'
+  if (hasScheduledFollowUp) return 'follow_up'
+  if (hasAssignedCounselor) return 'assigned'
   if (student.currentStage === 'PROSPECT') return 'assigned'
   return 'new'
 }
@@ -110,6 +142,9 @@ export function adaptStudentToLead(student: {
   phone: string | null
   currentStage: string
   leadStage?: string
+  nextFollowUpAt?: string | null
+  communicationLogs?: Array<{ id?: string; nextFollowUpAt?: string | null; createdAt?: string }>
+  appointments?: Array<{ id?: string; datetime?: string; type?: string; status?: string }>
   intendedIntake?: string | null
   leadCategory?: LeadCategory
   isClassOnly?: boolean
@@ -185,7 +220,7 @@ export function adaptStudentToLead(student: {
           : undefined,
     priority: 'medium',
     lastContact: student.createdAt,
-    nextFollowUp: new Date(Date.now() + 7 * 86400000).toISOString(),
+    nextFollowUp: resolveNextFollowUpFromStudent(student),
     createdAt: student.createdAt,
     value: 0,
     notes: student.notes ?? '',
@@ -263,6 +298,7 @@ export function useMoveLiveLead() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: studentKeys.all })
+      qc.invalidateQueries({ queryKey: followUpKeys.all })
       qc.invalidateQueries({ queryKey: ['appointments'] })
       qc.invalidateQueries({ queryKey: ['notifications'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })

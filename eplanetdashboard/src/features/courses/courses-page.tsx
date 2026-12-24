@@ -80,7 +80,7 @@ export default function CoursesPage() {
         city: u.city ?? 'City',
         logo: u.logoUrl ?? undefined,
         website: u.websiteUrl ?? '',
-        qsRanking: u.ranking ?? 500,
+        qsRanking: u.ranking ?? null,
         scholarshipAvailable: true,
         scholarshipDetails: 'Available',
         tuitionFromUsd: 15000,

@@ -4,6 +4,7 @@ const app = require("./app");
 const prisma = require("./prisma");
 const { startNotificationPoller, stopNotificationPoller } = require("./services/notification.poller");
 const { startOverdueAlertMonitor, stopOverdueAlertMonitor } = require("./services/staff-monitoring.service");
+const { seedStudyDestinationCountries } = require("./scripts/seed-study-countries");
 
 const PORT = process.env.PORT || 5000;
 
@@ -120,6 +121,17 @@ function startServer() {
       console.log("[Notification Poller] Background reminder poller is disabled (ENABLE_NOTIFICATION_POLLER !== 'true').");
     }
     startOverdueAlertMonitor();
+    if (process.env.NODE_ENV !== "test") {
+      seedStudyDestinationCountries(prisma)
+        .then(({ created }) => {
+          if (created.length > 0) {
+            console.log(`[Startup] Seeded ${created.length} study destination countries.`);
+          }
+        })
+        .catch((err) => {
+          console.warn("[Startup] Study destination country check skipped:", err.message);
+        });
+    }
   });
   return server;
 }

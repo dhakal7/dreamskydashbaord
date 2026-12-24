@@ -30,12 +30,58 @@ function resolveStudentBranchId(student) {
     return null;
 }
 
+// ─── LEAD STAGE AUTO-SYNC ON FOLLOW-UP ───────────────────────────────────────
+const syncLeadStageOnFollowUp = async (student, { hasNextFollowUp = false, actorId = null } = {}) => {
+    if (!student || !["LEAD", "PROSPECT"].includes(student.currentStage)) return;
+    if (typeof prisma.student?.update !== "function") return;
+
+    const bg = (student.academicBackground && typeof student.academicBackground === "object")
+        ? student.academicBackground
+        : {};
+    const rawStage = bg.leadStage
+        ? String(bg.leadStage).trim().toUpperCase().replace(/-/g, "_")
+        : "";
+
+    const shouldTransitionToFollowUp =
+        !rawStage ||
+        rawStage === "NEW" ||
+        (hasNextFollowUp && rawStage === "ASSIGNED");
+
+    if (!shouldTransitionToFollowUp) return;
+
+    const updatedBg = { ...bg, leadStage: "FOLLOW_UP" };
+    await prisma.student.update({
+        where: { id: student.id },
+        data: { academicBackground: updatedBg },
+        select: { id: true },
+    });
+
+    if (typeof prisma.pipelineStageHistory?.create === "function") {
+        await prisma.pipelineStageHistory.create({
+            data: {
+                studentId: student.id,
+                stage: student.currentStage,
+                ...(actorId ? { changedById: actorId } : {}),
+                reasonCode: "FOLLOW_UP",
+            },
+        }).catch(() => {});
+    }
+};
+
 // ─── CREATE ───────────────────────────────────────────────────────────────────
 const createFollowUp = async (data, authorId) => {
     // Verify student exists
     const student = await prisma.student.findUnique({
         where: { id: data.studentId },
-        select: { id: true, email: true, firstName: true, lastName: true, isActive: true },
+        select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            currentStage: true,
+            isActive: true,
+            academicBackground: true,
+        },
     });
     if (!student) throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
     if (student.isActive === false) {
@@ -55,6 +101,11 @@ const createFollowUp = async (data, authorId) => {
             student: { select: { id: true, firstName: true, lastName: true } },
             author: { select: { id: true, firstName: true, lastName: true } },
         },
+    });
+
+    await syncLeadStageOnFollowUp(student, {
+        hasNextFollowUp: Boolean(data.nextFollowUpAt),
+        actorId: authorId || null,
     });
 
     // Email follow-ups are actually delivered as real emails from the consultancy
@@ -319,6 +370,7 @@ const updateFollowUp = async (id, data, currentUser) => {
                     id: true,
                     firstName: true,
                     lastName: true,
+                    currentStage: true,
                     assignedCounselorId: true,
                     academicBackground: true,
                     assignedCounselor: {
@@ -339,7 +391,16 @@ const updateFollowUp = async (id, data, currentUser) => {
     if (data.content !== undefined) update.content = data.content.trim();
     if (data.nextFollowUpAt !== undefined) update.nextFollowUpAt = data.nextFollowUpAt ? new Date(data.nextFollowUpAt) : null;
 
-    return prisma.communicationLog.update({ where: { id }, data: update });
+    const updatedLog = await prisma.communicationLog.update({ where: { id }, data: update });
+
+    if (Boolean(data.nextFollowUpAt) && existing.student) {
+        await syncLeadStageOnFollowUp(existing.student, {
+            hasNextFollowUp: true,
+            actorId: currentUser ? (currentUser.userId || currentUser.id || null) : null,
+        });
+    }
+
+    return updatedLog;
 };
 
 // ─── CANCEL FOLLOW-UP (PRESERVES COMMUNICATION HISTORY) ───────────────────────
@@ -353,6 +414,7 @@ const deleteFollowUp = async (id, currentUser) => {
                     id: true,
                     firstName: true,
                     lastName: true,
+                    currentStage: true,
                     assignedCounselorId: true,
                     academicBackground: true,
                     assignedCounselor: {

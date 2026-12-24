@@ -13,6 +13,20 @@ const targetCountries = [
   { name: "Canada", code: "CA" },
   { name: "United States", code: "US" },
   { name: "New Zealand", code: "NZ" },
+  { name: "Malta", code: "MT" },
+  { name: "Cyprus", code: "CY" },
+  { name: "France", code: "FR" },
+  { name: "Spain", code: "ES" },
+  { name: "Germany", code: "DE" },
+  { name: "Ireland", code: "IE" },
+  { name: "Italy", code: "IT" },
+  { name: "Netherlands", code: "NL" },
+  { name: "Denmark", code: "DK" },
+  { name: "Finland", code: "FI" },
+  { name: "Sweden", code: "SE" },
+  { name: "Japan", code: "JP" },
+  { name: "South Korea", code: "KR" },
+  { name: "United Arab Emirates", code: "AE" },
 ];
 
 const targetUniversities = [
@@ -62,15 +76,9 @@ async function seedCatalog() {
   console.log("  SEEDING UNIVERSITIES & COURSES CATALOG  ");
   console.log("==========================================");
 
-  // 1. Remove any outdated Japan/Germany/Malta records from DB
-  const removedCountries = await prisma.country.deleteMany({
-    where: { code: { in: ["JP", "DE", "MT"] } },
-  }).catch(() => ({ count: 0 }));
-  console.log(`   🧹 Removed ${removedCountries.count} legacy countries (Japan/Germany/Malta)`);
-
   const countryIdMap = {};
 
-  // 2. Upsert Countries
+  // 1. Upsert Countries (strictly additive — never delete existing countries)
   for (const c of targetCountries) {
     const record = await prisma.country.upsert({
       where: { code: c.code },

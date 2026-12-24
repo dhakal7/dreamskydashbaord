@@ -1,6 +1,10 @@
 const prisma = require("../prisma");
 const { sendSuccess, sendCreated } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
+const {
+  validateCreateUniversity,
+  validateUpdateUniversity,
+} = require("../validators/university.validator");
 
 const VALID_LEVELS = ["DIPLOMA", "BACHELOR", "MASTER", "PHD"];
 const VALID_FIELDS_OF_STUDY = [
@@ -31,6 +35,11 @@ const COUNTRY_TOKEN_ALIASES = {
   aus: "australia",
   can: "canada",
   nz: "new zealand",
+  mlt: "malta",
+  cyp: "cyprus",
+  fra: "france",
+  esp: "spain",
+  uae: "united arab emirates",
 };
 
 function buildCountryLookup(countries) {
@@ -57,6 +66,9 @@ function resolveCountryIdsForStudent(student, countryLookup) {
     const rawTokens = [];
     if (Array.isArray(bg.interestedCountries)) {
       rawTokens.push(...bg.interestedCountries);
+    }
+    if (Array.isArray(bg.preferredCountries)) {
+      rawTokens.push(...bg.preferredCountries);
     }
     if (typeof bg.countriesInterested === "string") {
       rawTokens.push(...bg.countriesInterested.split(/[,/&]+/));
@@ -239,7 +251,10 @@ const listUniversities = async (req, res, next) => {
     const { countryId } = req.query;
     const universities = await prisma.university.findMany({
       where: { ...(countryId ? { countryId } : {}) },
-      include: { country: true },
+      include: {
+        country: true,
+        _count: { select: { courses: true } },
+      },
       orderBy: { name: "asc" },
     });
     sendSuccess(res, { data: universities });
@@ -278,29 +293,13 @@ const getUniversityCourses = async (req, res, next) => {
 
 const createUniversity = async (req, res, next) => {
   try {
-    const { name, countryId, city, website, visaSuccessRate, ranking } = req.body;
+    const payload = validateCreateUniversity(req.body);
 
-    if (!name || !countryId || !city || !website || visaSuccessRate === undefined)
-      throw new AppError(
-        "Fields `name`, `countryId`, `city`, `website`, and `visaSuccessRate` are required.",
-        400
-      );
-
-    if (visaSuccessRate < 0 || visaSuccessRate > 100)
-      throw new AppError("`visaSuccessRate` must be between 0 and 100.", 400);
-
-    const country = await prisma.country.findUnique({ where: { id: countryId } });
-    if (!country) throw new AppError(`Country with id '${countryId}' not found.`, 404);
+    const country = await prisma.country.findUnique({ where: { id: payload.countryId } });
+    if (!country) throw new AppError(`Country with id '${payload.countryId}' not found.`, 404);
 
     const university = await prisma.university.create({
-      data: {
-        name: name.trim(),
-        countryId,
-        city: city.trim(),
-        website: website.trim(),
-        visaSuccessRate,
-        ...(ranking !== undefined ? { ranking } : {}),
-      },
+      data: payload,
       include: { country: true },
     });
 
@@ -312,29 +311,19 @@ const createUniversity = async (req, res, next) => {
 
 const updateUniversity = async (req, res, next) => {
   try {
-    const { name, countryId, city, website, visaSuccessRate, ranking } = req.body;
+    const updateData = validateUpdateUniversity(req.body);
 
     const existing = await prisma.university.findUnique({ where: { id: req.params.id } });
     if (!existing) throw new AppError(`University with id '${req.params.id}' not found.`, 404);
 
-    if (visaSuccessRate !== undefined && (visaSuccessRate < 0 || visaSuccessRate > 100))
-      throw new AppError("`visaSuccessRate` must be between 0 and 100.", 400);
-
-    if (countryId) {
-      const country = await prisma.country.findUnique({ where: { id: countryId } });
-      if (!country) throw new AppError(`Country with id '${countryId}' not found.`, 404);
+    if (updateData.countryId) {
+      const country = await prisma.country.findUnique({ where: { id: updateData.countryId } });
+      if (!country) throw new AppError(`Country with id '${updateData.countryId}' not found.`, 404);
     }
 
     const university = await prisma.university.update({
       where: { id: req.params.id },
-      data: {
-        ...(name ? { name: name.trim() } : {}),
-        ...(countryId ? { countryId } : {}),
-        ...(city ? { city: city.trim() } : {}),
-        ...(website ? { website: website.trim() } : {}),
-        ...(visaSuccessRate !== undefined ? { visaSuccessRate } : {}),
-        ...(ranking !== undefined ? { ranking } : {}),
-      },
+      data: updateData,
       include: { country: true },
     });
 
