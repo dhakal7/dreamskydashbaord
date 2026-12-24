@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import CommissionSetupPanel from './components/commission-setup-panel'
 import { RoleSettingsPanel } from './components/role-settings-panels'
 import { PublicWebsiteVisibilityCard } from './components/public-website-visibility-card'
+import { MetaIntegrationsPanel } from './components/meta-integrations-panel'
 import { api, isMockMode } from '@/lib/api-client'
 
 /* ── Profile Section (Staff & Admin only) ────────────────────────────── */
@@ -376,6 +377,8 @@ export default function SettingsPage() {
         <>
           <Separator />
           <PublicWebsiteVisibilityCard />
+          <Separator />
+          <MetaIntegrationsPanel />
           <Separator />
           <CommissionSetupPanel />
         </>

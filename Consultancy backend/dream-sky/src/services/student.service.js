@@ -4,6 +4,7 @@ const AppError = require("../utils/apiError");
 const { hashPassword, generateTempPassword } = require("../utils/password.util");
 const { sendWelcomeStudentEmail, sendNotificationEmail, isValidEmail } = require("./email.service");
 const { queueFollowUpNotification } = require("./notification.service");
+const { normalizePhoneDigits } = require("../utils/phone.util");
 
 // ─── Valid forward transitions ────────────────────────────────────────────────
 const STAGE_ORDER = [
@@ -1867,60 +1868,121 @@ const changePipelineStage = async (id, payload, changedByOrUser) => {
 };
 
 // ─── DELETE / DEACTIVATE ───────────────────────────────────────────────────────
+// Optional / additive relations checked with to_regclass() so pre-migration
+// schemas do not abort the enclosing PostgreSQL transaction on P2021 while
+// existing tables strictly block permanent deletion to prevent silent CASCADE
+// deletes (Quotation, PipelineStageHistory, MetaContactLink) or SetNull link
+// loss (TestBooking, MetaLeadSubmission, MetaMessageLog, MetaStagedDocument).
+const OPTIONAL_STUDENT_DEP_TABLES = Object.freeze([
+    { delegateName: "quotation", tableName: "Quotation", label: "quotation(s)" },
+    { delegateName: "testBooking", tableName: "TestBooking", label: "test booking(s)" },
+    { delegateName: "pipelineStageHistory", tableName: "PipelineStageHistory", label: "pipeline stage history entry/entries" },
+    { delegateName: "metaLeadSubmission", tableName: "MetaLeadSubmission", label: "Meta lead submission(s)" },
+    { delegateName: "metaContactLink", tableName: "MetaContactLink", label: "Meta contact link(s)" },
+    { delegateName: "metaMessageLog", tableName: "MetaMessageLog", label: "Meta message log(s)" },
+    { delegateName: "metaStagedDocument", tableName: "MetaStagedDocument", label: "Meta staged document(s)" },
+]);
+
 const deleteStudent = async (id) => {
-    const student = await prisma.student.findUnique({ where: { id }, select: { id: true } });
-    if (!student) throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
+    const runDelete = async (tx) => {
+        // Lock the Student row FOR UPDATE inside PostgreSQL transactions so concurrent
+        // FK inserts (e.g., MetaContactLink / Quotation with ON DELETE CASCADE) cannot
+        // race past the dependency counts and get silently deleted.
+        if (typeof tx.$queryRaw === "function") {
+            const locked = await tx.$queryRaw`SELECT "id" FROM "Student" WHERE "id" = ${id} FOR UPDATE`;
+            if (!Array.isArray(locked) || locked.length === 0) {
+                throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
+            }
+        } else {
+            const student = await tx.student.findUnique({ where: { id }, select: { id: true } });
+            if (!student) throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
+        }
 
-    // Guard against permanent deletion of clients with associated business or financial history
-    const [
-        paymentsCount,
-        commissionsCount,
-        applicationsCount,
-        documentsCount,
-        enrollmentsCount,
-        appointmentsCount,
-        communicationLogsCount,
-        attendanceRecordsCount,
-        testScoresCount,
-        userAccount,
-        recommendationResultsCount,
-    ] = await Promise.all([
-        prisma.payment.count({ where: { studentId: id } }),
-        prisma.commission.count({ where: { studentId: id } }),
-        prisma.application.count({ where: { studentId: id } }),
-        prisma.document.count({ where: { studentId: id } }),
-        prisma.enrollment.count({ where: { studentId: id } }),
-        prisma.appointment.count({ where: { studentId: id } }),
-        prisma.communicationLog.count({ where: { studentId: id } }),
-        prisma.attendanceRecord.count({ where: { studentId: id } }),
-        prisma.testScore.count({ where: { studentId: id } }),
-        prisma.user.findFirst({ where: { studentId: id } }),
-        prisma.recommendationResult.count({ where: { recordId: id } }),
-    ]);
+        // Safely check whether each additive/optional table exists BEFORE querying it
+        // (avoids PostgreSQL P2021 aborting the enclosing transaction pre-migration,
+        // while never swallowing unexpected database errors).
+        const countOptionalRelation = async ({ delegateName, tableName }) => {
+            const delegate = tx[delegateName];
+            if (!delegate || typeof delegate.count !== "function") return 0;
 
-    const dependencies = [];
-    if (paymentsCount > 0) dependencies.push(`${paymentsCount} payment(s)`);
-    if (commissionsCount > 0) dependencies.push(`${commissionsCount} commission(s)`);
-    if (applicationsCount > 0) dependencies.push(`${applicationsCount} application(s)`);
-    if (documentsCount > 0) dependencies.push(`${documentsCount} document(s)`);
-    if (enrollmentsCount > 0) dependencies.push(`${enrollmentsCount} enrollment(s)`);
-    if (appointmentsCount > 0) dependencies.push(`${appointmentsCount} appointment(s)`);
-    if (communicationLogsCount > 0) dependencies.push(`${communicationLogsCount} communication log(s)`);
-    if (attendanceRecordsCount > 0) dependencies.push(`${attendanceRecordsCount} attendance record(s)`);
-    if (testScoresCount > 0) dependencies.push(`${testScoresCount} test score(s)`);
-    if (userAccount) dependencies.push("linked portal user account");
-    if (recommendationResultsCount > 0) dependencies.push(`${recommendationResultsCount} recommendation snapshot(s)`);
+            if (typeof tx.$queryRaw === "function") {
+                const qualifiedName = `public."${tableName}"`;
+                const reg = await tx.$queryRaw`SELECT to_regclass(${qualifiedName})::text AS oid`;
+                if (!reg || !reg[0] || !reg[0].oid) {
+                    return 0;
+                }
+                return delegate.count({ where: { studentId: id } });
+            }
 
-    if (dependencies.length > 0) {
-        throw AppError.conflict(
-            `Cannot permanently delete student '${id}' with associated business history: ${dependencies.join(", ")}. Permanent deletion of related client history is prohibited.`,
-            "CANNOT_DELETE_STUDENT_WITH_DEPENDENCIES"
-        );
+            try {
+                return await delegate.count({ where: { studentId: id } });
+            } catch (err) {
+                if (err && err.code === "P2021") return 0;
+                throw err;
+            }
+        };
+
+        // Guard against permanent deletion of clients with associated business or financial history
+        const [
+            paymentsCount,
+            commissionsCount,
+            applicationsCount,
+            documentsCount,
+            enrollmentsCount,
+            appointmentsCount,
+            communicationLogsCount,
+            attendanceRecordsCount,
+            testScoresCount,
+            userAccount,
+            recommendationResultsCount,
+            ...optionalCounts
+        ] = await Promise.all([
+            tx.payment.count({ where: { studentId: id } }),
+            tx.commission.count({ where: { studentId: id } }),
+            tx.application.count({ where: { studentId: id } }),
+            tx.document.count({ where: { studentId: id } }),
+            tx.enrollment.count({ where: { studentId: id } }),
+            tx.appointment.count({ where: { studentId: id } }),
+            tx.communicationLog.count({ where: { studentId: id } }),
+            tx.attendanceRecord.count({ where: { studentId: id } }),
+            tx.testScore.count({ where: { studentId: id } }),
+            tx.user.findFirst({ where: { studentId: id } }),
+            tx.recommendationResult.count({ where: { recordId: id } }),
+            ...OPTIONAL_STUDENT_DEP_TABLES.map((rel) => countOptionalRelation(rel)),
+        ]);
+
+        const dependencies = [];
+        if (paymentsCount > 0) dependencies.push(`${paymentsCount} payment(s)`);
+        if (commissionsCount > 0) dependencies.push(`${commissionsCount} commission(s)`);
+        if (applicationsCount > 0) dependencies.push(`${applicationsCount} application(s)`);
+        if (documentsCount > 0) dependencies.push(`${documentsCount} document(s)`);
+        if (enrollmentsCount > 0) dependencies.push(`${enrollmentsCount} enrollment(s)`);
+        if (appointmentsCount > 0) dependencies.push(`${appointmentsCount} appointment(s)`);
+        if (communicationLogsCount > 0) dependencies.push(`${communicationLogsCount} communication log(s)`);
+        if (attendanceRecordsCount > 0) dependencies.push(`${attendanceRecordsCount} attendance record(s)`);
+        if (testScoresCount > 0) dependencies.push(`${testScoresCount} test score(s)`);
+        if (userAccount) dependencies.push("linked portal user account");
+        if (recommendationResultsCount > 0) dependencies.push(`${recommendationResultsCount} recommendation snapshot(s)`);
+        OPTIONAL_STUDENT_DEP_TABLES.forEach((rel, idx) => {
+            if (optionalCounts[idx] > 0) dependencies.push(`${optionalCounts[idx]} ${rel.label}`);
+        });
+
+        if (dependencies.length > 0) {
+            throw AppError.conflict(
+                `Cannot permanently delete student '${id}' with associated business history: ${dependencies.join(", ")}. Permanent deletion of related client history is prohibited.`,
+                "CANNOT_DELETE_STUDENT_WITH_DEPENDENCIES"
+            );
+        }
+
+        // Only allow hard delete if the student has zero dependencies
+        await tx.student.delete({ where: { id } });
+        return { id, deleted: true };
+    };
+
+    if (typeof prisma.$transaction === "function") {
+        return prisma.$transaction(runDelete);
     }
-
-    // Only allow hard delete if the student has zero dependencies
-    await prisma.student.delete({ where: { id } });
-    return { id, deleted: true };
+    return runDelete(prisma);
 };
 
 // ─── SOFT DELETE / TRASH ───────────────────────────────────────────────────────
@@ -2596,14 +2658,6 @@ const getTimeline = async (id, currentUser = null) => {
 };
 
 // ─── DUPLICATE LEAD CHECK ─────────────────────────────────────────────────────
-function normalizePhoneDigits(value) {
-    if (typeof value !== "string") return "";
-    const digits = value.replace(/\D/g, "");
-    if (!digits) return "";
-    if (digits.length >= 10) return digits.slice(-10);
-    return digits;
-}
-
 const checkDuplicateStudent = async (query = {}, currentUser = null, options = {}) => {
     const prismaClient = options.prismaClient || prisma;
     if (!currentUser) {

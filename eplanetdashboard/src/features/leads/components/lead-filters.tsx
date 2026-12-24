@@ -19,7 +19,7 @@ export const defaultLeadFilters: LeadFilters = {
   search: '', stage: 'all', source: 'all', priority: 'all', counselorId: 'all',
 }
 
-const sources = ['website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram']
+const sources = ['website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram', 'whatsapp']
 const priorities = ['low', 'medium', 'high', 'urgent']
 
 export function LeadFiltersBar({

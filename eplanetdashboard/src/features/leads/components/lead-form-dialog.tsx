@@ -28,7 +28,7 @@ const formSchema = z.object({
   email: z.string().email('Invalid email format').optional().or(z.literal('')),
   phone: z.string().optional().or(z.literal('')),
   leadCategory: z.enum(['CONSULTANCY', 'IELTS', 'PTE']).default('CONSULTANCY'),
-  source: z.enum(['website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram']),
+  source: z.enum(['website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram', 'whatsapp']),
   interestedCountries: z.array(z.string()).default([]),
   interestedLevel: z.enum(['foundation', 'diploma', 'bachelor', 'master', 'phd']),
   address: z.string().optional().or(z.literal('')),
@@ -48,7 +48,7 @@ type FormData = z.infer<typeof formSchema>
 
 const sourceLabels: Record<LeadSource, string> = {
   website: 'Website', facebook: 'Facebook', referral_agent: 'Referral Agent', walk_in: 'Walk-in',
-  education_fair: 'Education Fair', google_ads: 'Google Ads', instagram: 'Instagram',
+  education_fair: 'Education Fair', google_ads: 'Google Ads', instagram: 'Instagram', whatsapp: 'WhatsApp',
 }
 
 const levelLabels: Record<StudyLevel, string> = {

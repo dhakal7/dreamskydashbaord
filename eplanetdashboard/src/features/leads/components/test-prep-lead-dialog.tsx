@@ -43,6 +43,7 @@ const sourceOptions: Array<{ value: LeadSource; label: string }> = [
   { value: 'website', label: 'Website' },
   { value: 'facebook', label: 'Facebook' },
   { value: 'instagram', label: 'Instagram' },
+  { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'google_ads', label: 'Google Ads' },
   { value: 'education_fair', label: 'Education Fair' },
   { value: 'referral_agent', label: 'Referral Agent' },

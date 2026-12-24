@@ -3,6 +3,65 @@ const { sendSuccess, sendCreated } = require("../utils/response.util");
 const AppError = require("../utils/apiError");
 const { scoreAndRank } = require("../services/recommendation.scoring");
 
+const isValidBranchId = (value) => typeof value === "string" && value.trim().length > 0;
+
+/**
+ * Enforces student ownership & branch isolation on recommendation endpoints.
+ * Prevents cross-student, cross-counselor, and cross-branch recommendation leakage.
+ */
+async function assertRecommendationAccess(recordId, currentUser) {
+  if (!currentUser) {
+    throw AppError.unauthorized("Authentication required.", "UNAUTHORIZED");
+  }
+  const role = currentUser.role;
+  const actorId = currentUser.userId || currentUser.id;
+
+  if (role === "SUPER_ADMIN") return;
+
+  if (role === "STUDENT") {
+    if (!currentUser.studentId || currentUser.studentId !== recordId) {
+      throw AppError.forbidden("You can only access your own recommendations.", "FORBIDDEN");
+    }
+    return;
+  }
+
+  if (!["BRANCH_ADMIN", "FRONT_DESK", "COUNSELOR"].includes(role)) {
+    throw AppError.forbidden("Access denied. Insufficient role for recommendations.", "INSUFFICIENT_ROLE");
+  }
+
+  const student = await prisma.student.findUnique({
+    where: { id: recordId },
+    select: {
+      id: true,
+      assignedCounselorId: true,
+      academicBackground: true,
+      assignedCounselor: { select: { id: true, branchId: true } },
+    },
+  });
+
+  if (!student) {
+    throw AppError.notFound(`Student record '${recordId}' not found.`, "STUDENT_NOT_FOUND");
+  }
+
+  if (role === "COUNSELOR") {
+    if (!student.assignedCounselorId || student.assignedCounselorId !== actorId) {
+      throw AppError.forbidden("You can only access recommendations for students assigned to you.", "FORBIDDEN");
+    }
+    return;
+  }
+
+  // BRANCH_ADMIN / FRONT_DESK
+  if (!isValidBranchId(currentUser.branchId)) {
+    throw AppError.forbidden(`${role} lacks assigned branch context.`, "NO_BRANCH_CONTEXT");
+  }
+  const studentBranchId = student.assignedCounselorId
+    ? student.assignedCounselor?.branchId
+    : student.academicBackground?.branchId;
+  if (!isValidBranchId(studentBranchId) || studentBranchId.trim() !== currentUser.branchId.trim()) {
+    throw AppError.forbidden("Access denied. Student is outside your branch.", "FORBIDDEN");
+  }
+}
+
 const VALID_TEST_TYPES = ["IELTS", "PTE", "TOEFL"];
 const VALID_FIELDS_OF_STUDY = [
   "ENGINEERING", "BUSINESS", "IT_COMPUTING", "HEALTH_SCIENCES",
@@ -21,6 +80,8 @@ const generateRecommendations = async (req, res, next) => {
     if (!targetRecordId) {
       throw new AppError("Missing required field: `recordId` or `studentId`.", 400);
     }
+
+    await assertRecommendationAccess(targetRecordId, req.user);
 
     const gpa = req.body.gpa ?? 3.5;
     const gpaScale = req.body.gpaScale ?? 4.0;
@@ -85,6 +146,7 @@ const generateRecommendations = async (req, res, next) => {
 const getLatestRecommendation = async (req, res, next) => {
   try {
     const { recordId } = req.params;
+    await assertRecommendationAccess(recordId, req.user);
     const latest = await prisma.recommendationResult.findFirst({
       where: { recordId },
       orderBy: { generatedAt: "desc" },
@@ -104,6 +166,7 @@ const getLatestRecommendation = async (req, res, next) => {
 const getRecommendationHistory = async (req, res, next) => {
   try {
     const { recordId } = req.params;
+    await assertRecommendationAccess(recordId, req.user);
     const history = await prisma.recommendationResult.findMany({
       where: { recordId },
       orderBy: { generatedAt: "desc" },

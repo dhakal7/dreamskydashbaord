@@ -7,8 +7,9 @@ const router = Router();
 
 router.use(requireAuth);
 
-// POST: SUPER_ADMIN or COUNSELOR only (counselor triggers "Get Recommendations" for a student)
-// GET reads: any authenticated role (profile page may display inline)
+// POST: SUPER_ADMIN or COUNSELOR only (counselor triggers "Get Recommendations" for an assigned student)
+// GET reads: assertRecommendationAccess() enforces SUPER_ADMIN global, STUDENT own-only,
+// COUNSELOR assigned-only, and BRANCH_ADMIN/FRONT_DESK branch-scoped access (others 403).
 router.post(
   "/",
   requireRole("SUPER_ADMIN", "COUNSELOR"),

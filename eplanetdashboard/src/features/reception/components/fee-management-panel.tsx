@@ -1,8 +1,10 @@
 import { useState, useMemo } from 'react'
 import {
   Wallet, Mail, CheckCircle2, Clock, Search, DollarSign, RefreshCw, Plus, Trash2,
-  FileText, Lock, History, AlertTriangle, Receipt, Printer, ChevronDown, UserPlus
+  FileText, Lock, History, AlertTriangle, Receipt, Printer, ChevronDown, UserPlus, MessageCircle
 } from 'lucide-react'
+import { WhatsAppMessageDialog } from '@/features/students/components/whatsapp-message-dialog'
+import { normalizeWhatsAppPhone } from '@/lib/whatsapp'
 import { toast } from 'sonner'
 import dayjs from 'dayjs'
 import { printFeeReceipt } from './fee-receipt-print'
@@ -144,6 +146,7 @@ export function FeeManagementPanel() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | FeePaymentStatus>('ALL')
   const [missingSearchQuery, setMissingSearchQuery] = useState('')
   const [expandedStudents, setExpandedStudents] = useState<Record<string, boolean>>({})
+  const [whatsappFeeRecord, setWhatsappFeeRecord] = useState<DisplayFeeRecord | null>(null)
   const [txSearchQuery, setTxSearchQuery] = useState('')
   const [txMethodFilter, setTxMethodFilter] = useState<string>('ALL')
   const [studentSearch, setStudentSearch] = useState('')
@@ -1029,6 +1032,23 @@ export function FeeManagementPanel() {
                           >
                             <RefreshCw className="size-3 text-muted-foreground" />
                             Update Fee
+                          </Button>
+                        )}
+
+                        {!isPaid && !isCancelled && canSendReminder && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] gap-1 px-2 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+                            onClick={() => setWhatsappFeeRecord(fee)}
+                            title={
+                              normalizeWhatsAppPhone(fee.studentPhone === 'N/A' ? '' : fee.studentPhone).valid
+                                ? `Send WhatsApp fee reminder to ${fee.studentName}`
+                                : 'No valid WhatsApp number on record'
+                            }
+                          >
+                            <MessageCircle className="size-3" />
+                            WhatsApp
                           </Button>
                         )}
 
@@ -2210,6 +2230,27 @@ export function FeeManagementPanel() {
           </DialogContent>
         </Dialog>
       )}
+
+      <WhatsAppMessageDialog
+        open={Boolean(whatsappFeeRecord)}
+        onOpenChange={(open) => { if (!open) setWhatsappFeeRecord(null) }}
+        initialTemplateId="fee_reminder"
+        recipient={
+          whatsappFeeRecord
+            ? {
+                id: whatsappFeeRecord.studentId,
+                name: whatsappFeeRecord.studentName,
+                phone: whatsappFeeRecord.studentPhone === 'N/A' ? '' : whatsappFeeRecord.studentPhone,
+                feeType: whatsappFeeRecord.feeCategory,
+                currency: whatsappFeeRecord.currency,
+                dueAmount: whatsappFeeRecord.dueAmount,
+                paidAmount: whatsappFeeRecord.paidAmount,
+                totalAmount: whatsappFeeRecord.totalAmount,
+                dueDate: whatsappFeeRecord.dueDate !== 'N/A' ? whatsappFeeRecord.dueDate : undefined,
+              }
+            : null
+        }
+      />
     </Card>
   )
 }

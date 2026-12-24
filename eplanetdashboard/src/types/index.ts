@@ -43,6 +43,7 @@ export type LeadSource =
   | 'education_fair'
   | 'google_ads'
   | 'instagram'
+  | 'whatsapp'
 
 export type ApplicationStage =
   | 'submitted'

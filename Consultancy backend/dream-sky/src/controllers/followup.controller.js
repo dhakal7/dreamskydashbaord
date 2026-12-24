@@ -4,7 +4,7 @@ const { validateCreateFollowUp, validateUpdateFollowUp } = require("../validator
 
 const create = async (req, res) => {
     validateCreateFollowUp(req.body);
-    const followUp = await followUpService.createFollowUp(req.body, req.user.userId);
+    const followUp = await followUpService.createFollowUp(req.body, req.user.userId, req.user);
     sendCreated(res, { message: "Follow-up created.", data: followUp });
 };
 

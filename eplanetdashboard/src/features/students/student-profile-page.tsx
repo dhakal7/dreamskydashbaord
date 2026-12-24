@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Phone, Mail, ArrowLeft, FileStack, FolderKanban, Clock3, CalendarClock, Trash2, KeyRound, Loader2, AlertTriangle, Calendar } from 'lucide-react'
+import { Phone, Mail, ArrowLeft, FileStack, FolderKanban, Clock3, CalendarClock, Trash2, KeyRound, Loader2, AlertTriangle, Calendar, MessageCircle } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -32,6 +32,8 @@ import { FollowUpCreateDialog } from '@/features/followups/components/followup-c
 import { EditStudyPreferencesDialog } from './components/section-edit-dialogs'
 import { isStudentIntakeMissing } from './lib/intake-options'
 import { TrashLeadDialog } from '@/features/leads/components/trash-lead-dialog'
+import { WhatsAppMessageDialog } from './components/whatsapp-message-dialog'
+import { normalizeWhatsAppPhone } from '@/lib/whatsapp'
 
 const tabs = [
   { id: 'personal', label: 'Personal' },
@@ -61,9 +63,11 @@ export default function StudentProfilePage() {
 
   const [activeTab, setActiveTab] = useState('personal')
   const [followUpOpen, setFollowUpOpen] = useState(false)
+  const [whatsappOpen, setWhatsappOpen] = useState(false)
   const [setIntakeOpen, setSetIntakeOpen] = useState(false)
   const [trashDialogOpen, setTrashDialogOpen] = useState(false)
   const canManageStudents = hasPermission(currentUser?.role ?? 'student', 'students.manage')
+  const canUseWhatsApp = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser?.role ?? '')
 
   const student = !isMockMode() && apiStudent
     ? adaptApiStudentToStudent(apiStudent)
@@ -181,7 +185,21 @@ export default function StudentProfilePage() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            {canUseWhatsApp && (() => {
+              const waCheck = normalizeWhatsAppPhone(student.phone)
+              return (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 shadow-none gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+                  onClick={() => setWhatsappOpen(true)}
+                  title={waCheck.valid ? `Open WhatsApp Click-to-Chat (${waCheck.e164})` : (waCheck.error || 'No valid WhatsApp number')}
+                >
+                  <MessageCircle className="size-3.5" /> WhatsApp
+                </Button>
+              )
+            })()}
             <Button variant="outline" size="sm" className="h-8 shadow-none" onClick={() => window.open(`tel:${student.phone}`)}>
               <Phone /> Call
             </Button>
@@ -229,6 +247,19 @@ export default function StudentProfilePage() {
         open={followUpOpen}
         onOpenChange={setFollowUpOpen}
         initialStudentId={student.id}
+      />
+
+      <WhatsAppMessageDialog
+        open={whatsappOpen}
+        onOpenChange={setWhatsappOpen}
+        recipient={{
+          id: student.id,
+          name: student.name,
+          phone: student.phone,
+          country: student.preferredCountries?.[0] || student.nationality,
+          intake: student.intendedIntake,
+          counselorName: student.counselorName,
+        }}
       />
 
       <EditStudyPreferencesDialog

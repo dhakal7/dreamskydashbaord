@@ -50,7 +50,7 @@ import type { Lead, LeadStage } from '@/types'
 type ViewMode = 'table' | 'pipeline' | 'trash'
 type EnrollmentFilter = 'all' | 'enrolled' | 'pending'
 
-const sources = ['walk_in', 'website', 'facebook', 'instagram', 'google_ads', 'education_fair', 'referral_agent']
+const sources = ['walk_in', 'website', 'facebook', 'instagram', 'whatsapp', 'google_ads', 'education_fair', 'referral_agent']
 
 export function TestPrepLeadsPage({ category }: { category: 'IELTS' | 'PTE' }) {
   const currentUser = useAuthStore((s) => s.currentUser)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import dayjs from 'dayjs'
-import { Phone, MoreHorizontal, Pencil, GraduationCap, Trash2 } from 'lucide-react'
+import { Phone, MoreHorizontal, Pencil, GraduationCap, Trash2, MessageCircle } from 'lucide-react'
 import type { Lead } from '@/types'
 import { PersonAvatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -18,6 +18,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { ConvertLeadDialog } from './convert-lead-dialog'
 import { TrashLeadDialog } from './trash-lead-dialog'
+import { WhatsAppMessageDialog } from '@/features/students/components/whatsapp-message-dialog'
 
 export const leadColumns: ColumnDef<Lead, any>[] = [
   {
@@ -114,9 +115,11 @@ function ActionsCell({ lead, onEdit }: { lead: Lead; onEdit?: (lead: Lead) => vo
   const deleteLiveLead = useDeleteLiveLead()
   const [convertOpen, setConvertOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
+  const [whatsappOpen, setWhatsappOpen] = useState(false)
 
   const canManageLeads = hasPermission(currentUser.role, 'leads.manage')
   const canChangeStage = hasPermission(currentUser.role, 'leads.change-stage')
+  const canUseWhatsApp = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser.role)
   const isRegisterable = (lead.stage === 'counseling' || lead.stage === 'interested') && canChangeStage
 
   function handleDelete(e: React.MouseEvent) {
@@ -144,6 +147,17 @@ function ActionsCell({ lead, onEdit }: { lead: Lead; onEdit?: (lead: Lead) => vo
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canUseWhatsApp && (
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.stopPropagation()
+                setWhatsappOpen(true)
+              }}
+              className="text-emerald-700 focus:text-emerald-800 focus:bg-emerald-50 dark:text-emerald-400 dark:focus:bg-emerald-950/40"
+            >
+              <MessageCircle className="mr-2 size-3.5" /> WhatsApp
+            </DropdownMenuItem>
+          )}
           {onEdit && canManageLeads && (
             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onEdit(lead); }}>
               <Pencil className="mr-2 size-3.5" /> Edit Details
@@ -187,6 +201,18 @@ function ActionsCell({ lead, onEdit }: { lead: Lead; onEdit?: (lead: Lead) => vo
         lead={lead}
         onConfirm={handleConfirmTrash}
         isSubmitting={deleteLiveLead.isPending}
+      />
+
+      <WhatsAppMessageDialog
+        open={whatsappOpen}
+        onOpenChange={setWhatsappOpen}
+        recipient={{
+          id: lead.id,
+          name: lead.name,
+          phone: lead.phone,
+          country: lead.interestedCountries?.[0] || lead.interestedCountry,
+          counselorName: lead.counselorName,
+        }}
       />
     </>
   )

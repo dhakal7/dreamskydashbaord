@@ -86,7 +86,7 @@ const BACKEND_STAGE_MAP: Record<LeadStage, { stage: string; leadStage: string }>
 // Backend may return values like 'OTHER', 'REFERRAL_AGENT', 'FACEBOOK', etc.
 
 const VALID_SOURCES = new Set<LeadSource>([
-  'website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram',
+  'website', 'facebook', 'referral_agent', 'walk_in', 'education_fair', 'google_ads', 'instagram', 'whatsapp',
 ])
 
 function mapSource(raw: string | null): LeadSource {
@@ -104,6 +104,7 @@ export const SOURCE_TO_BACKEND: Record<LeadSource, string> = {
   education_fair: 'EDUCATION_FAIR',
   google_ads: 'GOOGLE_ADS',
   instagram: 'INSTAGRAM',
+  whatsapp: 'WHATSAPP',
 }
 
 // ── Adapter: ApiStudent → Lead ───────────────────────────────────────────────

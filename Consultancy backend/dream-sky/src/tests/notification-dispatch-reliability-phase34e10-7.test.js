@@ -1042,10 +1042,16 @@ test("Phase 34E.10.7 — Critical Notification Dispatch Reliability Remediation"
   await t.test("F-09: Postponing event updates datetime and deletes obsolete pending reminders while preserving Notification audit history", async () => {
     resetState();
 
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const baseMs = Date.now();
+    const initialDatetime = new Date(baseMs + 10 * DAY_MS);
+    const initialReminderDate = new Date(initialDatetime.getTime() - DAY_MS);
+    const rescheduledDatetime = new Date(baseMs + 20 * DAY_MS);
+
     const ev = {
       id: "ev-postpone-1",
       title: "Education Summit",
-      datetime: new Date("2026-11-10T10:00:00Z"),
+      datetime: initialDatetime,
       approvalStatus: "APPROVED",
       createdById: "admin-1",
     };
@@ -1056,7 +1062,7 @@ test("Phase 34E.10.7 — Critical Notification Dispatch Reliability Remediation"
       eventId: ev.id,
       offset: "ONE_DAY",
       status: "PENDING",
-      scheduledFor: new Date("2026-11-09T10:00:00Z"),
+      scheduledFor: initialReminderDate,
     };
     sharedStore.eventReminders.set(oldRem.id, oldRem);
 
@@ -1073,11 +1079,11 @@ test("Phase 34E.10.7 — Critical Notification Dispatch Reliability Remediation"
 
     const updateRes = await updateEvent(
       ev.id,
-      { datetime: "2026-11-20T10:00:00Z" },
+      { datetime: rescheduledDatetime.toISOString() },
       adminUser
     );
 
-    assert.equal(updateRes.event.datetime.toISOString(), new Date("2026-11-20T10:00:00Z").toISOString());
+    assert.equal(updateRes.event.datetime.toISOString(), rescheduledDatetime.toISOString());
     assert.equal(sharedStore.eventReminders.has(oldRem.id), false, "Old pending reminder must be deleted");
     assert.equal(sharedStore.notifications.has(auditNotif.id), true, "Notification audit history MUST NOT be deleted upon postponement");
     

@@ -173,7 +173,21 @@ test("counselor-summary: COUNSELOR cannot read another counselor's data via ?cou
     const commissionCalls = calls.filter((c) => c.model === "commission");
     assert.ok(commissionCalls.every((c) => c.args?.where?.recipientId === IDENTITIES.COUNSELOR.id));
     const followUpCalls = calls.filter((c) => c.model === "communicationLog");
-    assert.ok(followUpCalls.every((c) => c.args?.where?.authorId === IDENTITIES.COUNSELOR.id));
+    assert.ok(followUpCalls.length > 0, "expected communicationLog follow-up query");
+    assert.ok(
+        followUpCalls.every((c) => {
+            const where = c.args?.where || {};
+            if (where.authorId === IDENTITIES.COUNSELOR.id) return true;
+            if (!Array.isArray(where.OR) || where.OR.length === 0) return false;
+            return where.OR.every(
+                (clause) =>
+                    clause?.authorId === IDENTITIES.COUNSELOR.id ||
+                    (clause?.student?.assignedCounselorId === IDENTITIES.COUNSELOR.id &&
+                        clause?.student?.isActive === true)
+            );
+        }),
+        "communicationLog follow-ups must stay strictly pinned to own authorId or own assigned active students"
+    );
 });
 
 test("counselor-summary: COUNSELOR cannot read a same-branch peer either", async () => {

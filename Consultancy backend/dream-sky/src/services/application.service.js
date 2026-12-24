@@ -372,55 +372,54 @@ const changeStatus = async (id, payload = {}, currentUser = null) => {
 
     const actorId = currentUser.userId || currentUser.id;
 
+    const safeAuditCreate = async (data) => {
+        if (!prisma.auditLog || typeof prisma.auditLog.create !== "function") {
+            return null;
+        }
+        return Promise.resolve(prisma.auditLog.create({ data })).catch(() => {});
+    };
+
     // ── AUDIT LOG: Application Status Transition ───────────────────────────────
-    await prisma.auditLog.create({
-        data: {
+    await safeAuditCreate({
+        actorId,
+        entity: "Application",
+        entityId: id,
+        field: "status",
+        oldValue: existing.status,
+        newValue: status,
+    });
+
+    if (status === "DEFERRED" && trimmedDeferredIntake) {
+        await safeAuditCreate({
             actorId,
             entity: "Application",
             entityId: id,
-            field: "status",
-            oldValue: existing.status,
-            newValue: status,
-        },
-    }).catch(() => {});
-
-    if (status === "DEFERRED" && trimmedDeferredIntake) {
-        await prisma.auditLog.create({
-            data: {
-                actorId,
-                entity: "Application",
-                entityId: id,
-                field: "deferredToIntake",
-                oldValue: existing.intake || null,
-                newValue: trimmedDeferredIntake,
-            },
-        }).catch(() => {});
+            field: "deferredToIntake",
+            oldValue: existing.intake || null,
+            newValue: trimmedDeferredIntake,
+        });
     }
 
     if (status === "WITHDRAWN" && trimmedWithdrawnReason) {
-        await prisma.auditLog.create({
-            data: {
-                actorId,
-                entity: "Application",
-                entityId: id,
-                field: "withdrawnReason",
-                oldValue: null,
-                newValue: trimmedWithdrawnReason,
-            },
-        }).catch(() => {});
+        await safeAuditCreate({
+            actorId,
+            entity: "Application",
+            entityId: id,
+            field: "withdrawnReason",
+            oldValue: null,
+            newValue: trimmedWithdrawnReason,
+        });
     }
 
     if (status === "REJECTED" && (rejectionReason || notes)) {
-        await prisma.auditLog.create({
-            data: {
-                actorId,
-                entity: "Application",
-                entityId: id,
-                field: "rejectionReason",
-                oldValue: null,
-                newValue: [rejectionReason, notes].filter(Boolean).join(" - ").trim(),
-            },
-        }).catch(() => {});
+        await safeAuditCreate({
+            actorId,
+            entity: "Application",
+            entityId: id,
+            field: "rejectionReason",
+            oldValue: null,
+            newValue: [rejectionReason, notes].filter(Boolean).join(" - ").trim(),
+        });
     }
 
     // ── AUTOMATED PIPELINE: ACCEPTED → VISA PROCESSING ─────────────────────────

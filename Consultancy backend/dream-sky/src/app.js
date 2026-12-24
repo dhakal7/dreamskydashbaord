@@ -11,6 +11,10 @@ process.on("unhandledRejection", (reason) => {
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const { createCorsMiddleware } = require("./config/cors");
+const {
+    isMetaWebhookRequest,
+    captureMetaWebhookRawBody,
+} = require("./middlewares/meta-webhook.middleware");
 
 // ─── Security Configuration Validation (Phase 2.7, 2.7.2, 2.7.4) ───
 // Resolved BEFORE routes (and therefore Prisma) are loaded, so missing or
@@ -44,25 +48,29 @@ const limiter = rateLimit({
     max: 1000, // High limit for active CRM sessions
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.path.includes('/auth/login') || req.path.includes('/auth/refresh'),
+    skip: (req) =>
+        req.path.includes('/auth/login') ||
+        req.path.includes('/auth/refresh') ||
+        isMetaWebhookRequest(req),
     message: {
         success: false,
         code: "RATE_LIMIT_EXCEEDED",
         message: "Too many requests from this IP, please try again after 15 minutes"
     }
 });
-app.use(["/api", "/"], limiter);
+app.use(limiter);
 
 // ─── Core Middleware ───────────────────────────────────────────────
-app.use(express.json({ limit: "50mb" }));
+app.use(express.json({ limit: "50mb", verify: captureMetaWebhookRawBody }));
 app.use(express.urlencoded({ extended: true }));
 
 // ─── API Mutation Safety Gate (Must precede router) ────────────────
 const { apiMutationGate } = require("./middleware/api-mutation-gate");
 app.use(apiMutationGate);
 
-// ─── Routes ───────────────────────────────────────────────────────
-app.use(["/api", "/"], router);
+// ─── Routes (separate mounts ensure Express 5 slash-prefix matching for both /api/* and /*)
+app.use("/api", router);
+app.use("/", router);
 
 // ─── 404 Handler ──────────────────────────────────────────────────
 app.use((req, res) => {

@@ -1,6 +1,10 @@
 import { useState, useMemo } from 'react'
 import dayjs from 'dayjs'
-import { Search, Upload, FolderKanban, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { Search, Upload, FolderKanban, ChevronRight, Plus, Trash2, MessageCircle } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { metaIntegrationApi } from '@/api/meta-integration-api'
+import { StagedDocumentsPanel } from './components/staged-documents-panel'
+import { Badge } from '@/components/ui/badge'
 import { PageHeader } from '@/components/shared/page-header'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -29,6 +33,18 @@ export default function DocumentsPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
   const [selectedProfile, setSelectedProfile] = useState<StudentDocumentProfile | null>(null)
+  const [showStagedQueue, setShowStagedQueue] = useState(false)
+
+  const canReviewStaged = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(
+    String(currentUser?.role || '').toLowerCase()
+  )
+  const { data: stagedCountData } = useQuery({
+    queryKey: ['meta-integrations', 'staged-documents', 'PENDING_REVIEW'],
+    queryFn: () => metaIntegrationApi.listStagedDocuments('PENDING_REVIEW'),
+    enabled: canReviewStaged && !isMockMode(),
+    refetchOnWindowFocus: false,
+  })
+  const pendingStagedCount = isMockMode() ? 0 : (stagedCountData?.items?.length ?? 0)
 
   const PAGE_SIZE = 9
 
@@ -173,10 +189,29 @@ export default function DocumentsPage() {
           title="Student Documents"
           description="Manage student document profiles, version history, and verification workflows."
         />
-        <Button onClick={() => setUploadDialogOpen(true)} className="gap-2 shrink-0 shadow-soft">
-          <Upload className="size-4" /> Upload Document
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canReviewStaged && (
+            <Button
+              variant={showStagedQueue ? 'default' : 'outline'}
+              onClick={() => setShowStagedQueue((v) => !v)}
+              className="gap-2 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+            >
+              <MessageCircle className="size-4" />
+              WhatsApp Queue
+              {pendingStagedCount > 0 && (
+                <Badge className="ml-0.5 bg-emerald-600 text-white px-1.5 py-0 text-[10px]">
+                  {pendingStagedCount}
+                </Badge>
+              )}
+            </Button>
+          )}
+          <Button onClick={() => setUploadDialogOpen(true)} className="gap-2 shrink-0 shadow-soft">
+            <Upload className="size-4" /> Upload Document
+          </Button>
+        </div>
       </div>
+
+      {canReviewStaged && showStagedQueue && <StagedDocumentsPanel />}
 
       {/* ── Search & Filter Controls Top Bar ── */}
       <Card className="p-4">

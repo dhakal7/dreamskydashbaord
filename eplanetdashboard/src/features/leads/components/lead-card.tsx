@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
-import { Phone, Mail, GripVertical, GraduationCap, MoreVertical, Pencil, AlertCircle, Trash2, UserCheck, Building2 } from 'lucide-react'
+import { Phone, Mail, GripVertical, GraduationCap, MoreVertical, Pencil, AlertCircle, Trash2, UserCheck, Building2, MessageCircle } from 'lucide-react'
 import dayjs from 'dayjs'
 import { toast } from 'sonner'
 import type { Lead, LeadStage } from '@/types'
@@ -20,13 +20,14 @@ import { ConvertLeadDialog } from './convert-lead-dialog'
 import { TrashLeadDialog } from './trash-lead-dialog'
 import { AssignCounselorDialog } from './assign-counselor-dialog'
 import { TransferBranchDialog } from './transfer-branch-dialog'
+import { WhatsAppMessageDialog } from '@/features/students/components/whatsapp-message-dialog'
 import { hasPermission } from '@/lib/rbac'
 import { useDeleteLiveLead } from '@/hooks/use-leads-live'
 import { isMockMode } from '@/lib/api-client'
 
 const sourceLabel: Record<string, string> = {
   website: 'Website', facebook: 'Facebook', referral_agent: 'Referral Agent', walk_in: 'Walk-in',
-  education_fair: 'Education Fair', google_ads: 'Google Ads', instagram: 'Instagram',
+  education_fair: 'Education Fair', google_ads: 'Google Ads', instagram: 'Instagram', whatsapp: 'WhatsApp',
 }
 
 function getAvailableStagesForRole(role: string): { stage: LeadStage; label: string }[] {
@@ -80,12 +81,14 @@ export const LeadCard = memo(function LeadCard({ lead, overlay, canDrag = true, 
   const [isTrashDialogOpen, setIsTrashDialogOpen] = useState(false)
   const [isAssignOpen, setIsAssignOpen] = useState(false)
   const [isTransferOpen, setIsTransferOpen] = useState(false)
+  const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false)
 
   // Track the card DOM node separately — used only to apply isDragging opacity
   const cardRef = useRef<HTMLDivElement>(null)
 
   const canChangeStage = hasPermission(currentUser.role, 'leads.change-stage')
   const canManageLeads = hasPermission(currentUser.role, 'leads.manage')
+  const canUseWhatsApp = ['super_admin', 'branch_admin', 'front_desk', 'counselor'].includes(currentUser.role)
   const canAssign = ['super_admin', 'branch_admin', 'front_desk'].includes(currentUser.role)
   const canTransfer = currentUser.role === 'super_admin'
   const isMissingEmail = !lead.email || lead.email.includes('@no-email') || lead.email.includes('eplanet') || !lead.email.includes('@')
@@ -265,6 +268,19 @@ export const LeadCard = memo(function LeadCard({ lead, overlay, canDrag = true, 
 
         <div className="mt-2.5 flex items-center justify-between text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1"><Phone className="size-3" /> {lead.phone || 'No Phone'}</span>
+          {canUseWhatsApp && !overlay && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsWhatsAppOpen(true)
+              }}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400 transition-colors cursor-pointer"
+              title="Open WhatsApp Click-to-Chat"
+            >
+              <MessageCircle className="size-3" /> WhatsApp
+            </button>
+          )}
         </div>
         <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
           {isMissingEmail ? (
@@ -437,6 +453,18 @@ export const LeadCard = memo(function LeadCard({ lead, overlay, canDrag = true, 
         open={isTransferOpen}
         onOpenChange={setIsTransferOpen}
         lead={lead}
+      />
+
+      <WhatsAppMessageDialog
+        open={isWhatsAppOpen}
+        onOpenChange={setIsWhatsAppOpen}
+        recipient={{
+          id: lead.id,
+          name: lead.name,
+          phone: lead.phone,
+          country: lead.interestedCountries?.[0] || lead.interestedCountry,
+          counselorName: lead.counselorName,
+        }}
       />
     </>
   )

@@ -69,7 +69,7 @@ const syncLeadStageOnFollowUp = async (student, { hasNextFollowUp = false, actor
 };
 
 // ─── CREATE ───────────────────────────────────────────────────────────────────
-const createFollowUp = async (data, authorId) => {
+const createFollowUp = async (data, authorId, currentUser = null) => {
     // Verify student exists
     const student = await prisma.student.findUnique({
         where: { id: data.studentId },
@@ -80,12 +80,36 @@ const createFollowUp = async (data, authorId) => {
             lastName: true,
             currentStage: true,
             isActive: true,
+            assignedCounselorId: true,
             academicBackground: true,
+            assignedCounselor: { select: { id: true, branchId: true } },
         },
     });
     if (!student) throw AppError.notFound("Student not found.", "STUDENT_NOT_FOUND");
     if (student.isActive === false) {
         throw AppError.badRequest("Cannot log follow-ups for a student in Trash. Please restore the student first.", "STUDENT_IN_TRASH");
+    }
+
+    if (currentUser) {
+        const actorRole = currentUser.role;
+        const actorId = currentUser.userId || currentUser.id;
+        if (actorRole === "SUPER_ADMIN") {
+            // Global access
+        } else if (actorRole === "BRANCH_ADMIN" || actorRole === "FRONT_DESK") {
+            if (!isValidBranchId(currentUser.branchId)) {
+                throw AppError.forbidden(`${actorRole} lacks assigned branch context.`, "NO_BRANCH_CONTEXT");
+            }
+            const studentBranchId = resolveStudentBranchId(student);
+            if (!studentBranchId || studentBranchId !== currentUser.branchId.trim()) {
+                throw AppError.forbidden("Access denied. You can only log communications for students within your branch.", "FORBIDDEN");
+            }
+        } else if (actorRole === "COUNSELOR") {
+            if (!student.assignedCounselorId || student.assignedCounselorId !== actorId) {
+                throw AppError.forbidden("Access denied. You can only log communications for students assigned to you.", "FORBIDDEN");
+            }
+        } else {
+            throw AppError.forbidden(`Access denied. Role ${actorRole} cannot log communications.`, "INSUFFICIENT_ROLE");
+        }
     }
 
     const log = await prisma.communicationLog.create({
@@ -105,7 +129,7 @@ const createFollowUp = async (data, authorId) => {
 
     await syncLeadStageOnFollowUp(student, {
         hasNextFollowUp: Boolean(data.nextFollowUpAt),
-        actorId: authorId || null,
+        actorId: authorId || (currentUser ? (currentUser.userId || currentUser.id || null) : null),
     });
 
     // Email follow-ups are actually delivered as real emails from the consultancy

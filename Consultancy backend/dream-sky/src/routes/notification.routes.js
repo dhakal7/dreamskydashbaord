@@ -43,6 +43,10 @@ router.delete(
 router.get("/", notificationController.listNotifications);
 router.patch("/read-all", notificationController.markAllAsRead);
 router.patch("/:id/read", notificationController.markAsRead);
-router.post("/send", notificationController.sendDirectNotification);
+router.post(
+  "/send",
+  requireRole("SUPER_ADMIN", "BRANCH_ADMIN", "COUNSELOR", "FRONT_DESK"),
+  notificationController.sendDirectNotification
+);
 
 module.exports = router;

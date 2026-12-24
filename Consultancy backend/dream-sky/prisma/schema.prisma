@@ -103,6 +103,7 @@ enum CommunicationChannel {
   EMAIL
   PHONE
   WHATSAPP
+  INSTAGRAM
   IN_PERSON
   MEETING
 }
@@ -307,6 +308,12 @@ model Branch {
   testBookings    TestBooking[]
   pettyCashEntries PettyCashEntry[]
   quotations      Quotation[]
+  metaConfigs     MetaIntegrationConfig[]
+  metaWebhookEvents MetaWebhookEvent[]
+  metaLeadSubmissions MetaLeadSubmission[]
+  metaContactLinks MetaContactLink[]
+  metaMessageLogs MetaMessageLog[]
+  metaStagedDocuments MetaStagedDocument[]
 }
 
 model User {
@@ -357,6 +364,9 @@ model User {
   recordedPettyCash    PettyCashEntry[]     @relation("PettyCashRecorder")
   voidedPettyCash      PettyCashEntry[]     @relation("PettyCashVoider")
   createdQuotations    Quotation[]          @relation("QuotationCreator")
+  updatedMetaConfigs   MetaIntegrationConfig[] @relation("MetaConfigUpdater")
+  sentMetaMessages     MetaMessageLog[]     @relation("MetaMessageSender")
+  reviewedStagedDocs   MetaStagedDocument[] @relation("MetaStagedDocReviewer")
 }
 
 model CounselorProfile {
@@ -443,9 +453,14 @@ model Student {
   commissions       Commission[]
   testBookings      TestBooking[]
   quotations        Quotation[]
+  metaLeadSubmissions MetaLeadSubmission[]
+  metaContactLinks  MetaContactLink[]
+  metaMessageLogs   MetaMessageLog[]
+  metaStagedDocuments MetaStagedDocument[]
 
   @@index([isActive, currentStage])
   @@index([intendedIntake])
+  @@index([phone])
 }
 
 model PipelineStageHistory {
@@ -507,6 +522,8 @@ model Document {
   reviewedBy      User?             @relation("DocumentReviewer", fields: [reviewedById], references: [id])
   statusUpdatedBy User?             @relation("DocumentStatusUpdater", fields: [statusUpdatedById], references: [id], onDelete: SetNull)
   versions        DocumentVersion[]
+  metaMessageLogs MetaMessageLog[]
+  metaStagedOrigins MetaStagedDocument[] @relation("RegisteredFromStagedDoc")
 
   @@index([studentId, type, status])
   @@index([expiryDate])
@@ -548,6 +565,7 @@ model CommunicationLog {
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   author  User?   @relation("LogAuthor", fields: [authorId], references: [id])
+  metaMessageLogs MetaMessageLog[]
 }
 
 model Appointment {
@@ -1135,4 +1153,235 @@ model QuotationItem {
 
   @@index([quotationId, sortOrder])
   @@index([courseId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// META ECOSYSTEM INTEGRATION FOUNDATION (Phase 2B.2 — Strictly Additive)
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum MetaPlatform {
+  FACEBOOK_LEADS
+  INSTAGRAM_LEADS
+  INSTAGRAM_DM
+  WHATSAPP_CLOUD
+}
+
+enum MetaWebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  RETRY_PENDING
+  FAILED
+  IGNORED
+}
+
+enum MetaMessageDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  RECEIVED
+  FAILED
+}
+
+enum MetaStagedDocumentStatus {
+  PENDING_REVIEW
+  REGISTERED
+  REJECTED
+}
+
+model MetaIntegrationConfig {
+  id                   String       @id @default(cuid())
+  platform             MetaPlatform @unique
+  isEnabled            Boolean      @default(false)
+  defaultBranchId      String?
+  pageId               String?
+  igAccountId          String?
+  wabaId               String?
+  phoneNumberId        String?
+  businessAccountId    String?
+  encryptedAccessToken String?
+  encryptedAppSecret   String?
+  encryptedVerifyToken String?
+  tokenFingerprint     String?
+  tokenKeyVersion      Int          @default(1)
+  tokenRotatedAt       DateTime?
+  formFieldMappings    Json?
+  settings             Json?
+  updatedById          String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  defaultBranch Branch? @relation(fields: [defaultBranchId], references: [id], onDelete: SetNull)
+  updatedBy     User?   @relation("MetaConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([defaultBranchId, isEnabled])
+}
+
+model MetaWebhookEvent {
+  id               String                 @id @default(cuid())
+  platform         MetaPlatform
+  objectType       String
+  eventType        String
+  externalEventId  String                 @unique
+  dedupSource      String                 @default("EXTERNAL_ID")
+  status           MetaWebhookEventStatus @default(RECEIVED)
+  payload          Json
+  deliveryCount    Int                    @default(1)
+  lastDuplicateAt  DateTime?
+  attemptCount     Int                    @default(0)
+  maxAttempts      Int                    @default(5)
+  nextRetryAt      DateTime?
+  lockedAt         DateTime?
+  lockToken        String?
+  processedAt      DateTime?
+  lastErrorCode    String?
+  lastErrorMessage String?
+  branchId         String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  branch          Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  leadSubmissions MetaLeadSubmission[]
+  messageLogs     MetaMessageLog[]
+  stagedDocuments MetaStagedDocument[]
+
+  @@index([status, nextRetryAt])
+  @@index([platform, status, createdAt])
+  @@index([branchId, createdAt])
+}
+
+model MetaLeadSubmission {
+  id              String       @id @default(cuid())
+  platform        MetaPlatform
+  externalLeadId  String       @unique
+  webhookEventId  String?
+  studentId       String?
+  branchId        String?
+  formId          String?
+  formName        String?
+  campaignId      String?
+  campaignName    String?
+  adsetId         String?
+  adsetName       String?
+  adId            String?
+  adName          String?
+  normalizedPhone String?
+  normalizedEmail String?
+  rawFields       Json?
+  wasDuplicate    Boolean      @default(false)
+  matchedBy       String?
+  submittedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  webhookEvent MetaWebhookEvent? @relation(fields: [webhookEventId], references: [id], onDelete: SetNull)
+  student      Student?          @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  branch       Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([branchId, platform, createdAt])
+  @@index([formId])
+  @@index([normalizedPhone])
+}
+
+model MetaContactLink {
+  id                     String       @id @default(cuid())
+  platform               MetaPlatform
+  externalUserId         String
+  studentId              String
+  branchId               String?
+  externalUsername       String?
+  displayName            String?
+  normalizedPhone        String?
+  lastInboundAt          DateTime?
+  serviceWindowExpiresAt DateTime?
+  metadata               Json?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  branch  Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@unique([platform, externalUserId])
+  @@index([studentId])
+  @@index([normalizedPhone])
+  @@index([branchId])
+}
+
+model MetaMessageLog {
+  id                  String                    @id @default(cuid())
+  platform            MetaPlatform
+  externalMessageId   String                    @unique
+  webhookEventId      String?
+  studentId           String?
+  branchId            String?
+  communicationLogId  String?
+  documentId          String?
+  sentById            String?
+  direction           CommunicationDirection
+  messageType         String                    @default("text")
+  externalRecipientId String?
+  body                String?
+  mediaId             String?
+  mimeType            String?
+  deliveryStatus      MetaMessageDeliveryStatus @default(QUEUED)
+  errorCode           String?
+  errorMessage        String?
+  sentAt              DateTime?
+  deliveredAt         DateTime?
+  readAt              DateTime?
+  failedAt            DateTime?
+  rawMetadata         Json?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  webhookEvent     MetaWebhookEvent?   @relation(fields: [webhookEventId], references: [id], onDelete: SetNull)
+  student          Student?            @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  branch           Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  communicationLog CommunicationLog?   @relation(fields: [communicationLogId], references: [id], onDelete: SetNull)
+  document         Document?           @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  sentBy           User?               @relation("MetaMessageSender", fields: [sentById], references: [id], onDelete: SetNull)
+  stagedDocuments  MetaStagedDocument[]
+
+  @@index([studentId, createdAt])
+  @@index([branchId, platform, createdAt])
+  @@index([deliveryStatus])
+  @@index([communicationLogId])
+}
+
+model MetaStagedDocument {
+  id                   String                   @id @default(cuid())
+  platform             MetaPlatform             @default(WHATSAPP_CLOUD)
+  webhookEventId       String?
+  messageLogId         String?
+  studentId            String?
+  branchId             String?
+  externalMediaId      String                   @unique
+  senderPhone          String?
+  senderName           String?
+  originalName         String?
+  mimeType             String
+  fileSize             Int
+  stagedFileUrl        String
+  sha256Hash           String?
+  suggestedType        DocumentType             @default(OTHER)
+  status               MetaStagedDocumentStatus @default(PENDING_REVIEW)
+  registeredDocumentId String?
+  reviewedById         String?
+  reviewedAt           DateTime?
+  rejectionReason      String?
+  notes                String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  webhookEvent       MetaWebhookEvent? @relation(fields: [webhookEventId], references: [id], onDelete: SetNull)
+  messageLog         MetaMessageLog?   @relation(fields: [messageLogId], references: [id], onDelete: SetNull)
+  student            Student?          @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  branch             Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  registeredDocument Document?         @relation("RegisteredFromStagedDoc", fields: [registeredDocumentId], references: [id], onDelete: SetNull)
+  reviewedBy         User?             @relation("MetaStagedDocReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, branchId, createdAt])
+  @@index([studentId, status])
 }

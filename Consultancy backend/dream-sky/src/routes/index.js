@@ -45,4 +45,8 @@ const { publicRouter, inquiryRouter } = require("./public.routes");
 router.use("/public", publicRouter);
 router.use("/inquiries", inquiryRouter);
 
+// ─── M8: Meta Webhooks & Super Admin Integration Management ───────
+router.use("/webhooks/meta", require("./meta-webhook.routes"));
+router.use("/integrations/meta", require("./meta-integration.routes"));
+
 module.exports = router;
