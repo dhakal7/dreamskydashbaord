@@ -122,8 +122,10 @@ export function useChangeVisaStatus() {
       return visaApi.changeStatus(id, status, { refusalReason, notes, overrideComplianceGate, overrideReason })
     },
     onSuccess: (_d, { id }) => {
+      qc.invalidateQueries({ queryKey: visaKeys.all })
       qc.invalidateQueries({ queryKey: visaKeys.detail(id) })
-      qc.invalidateQueries({ queryKey: visaKeys.lists() })
+      qc.invalidateQueries({ queryKey: ['students'] })
+      qc.invalidateQueries({ queryKey: ['applications'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success('Visa status updated')
     },

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { evaluateVisaChecklist, resolveVisaCountryLabel } from './lib/visa-checklist'
 import { resolveAppStage, resolveRejectionReason } from '@/features/applications/lib/application-stage'
+import { filterVisaProcessingCases } from './visa-page'
 
 describe('Phase 3: Visa Checklist Gate & Application Workflows', () => {
   it('resolves intended country without ever falling back to General', () => {
@@ -65,5 +68,26 @@ describe('Phase 3: Visa Checklist Gate & Application Workflows', () => {
         notes: '[REJECTION] Old note',
       })
     ).toBe('Document mismatch')
+  })
+
+  it('removes approved visa cases from Visa Processing while keeping non-approved cases visible', () => {
+    const cases = [
+      { id: 'v1', overallStatus: 'not_started' as const },
+      { id: 'v2', overallStatus: 'in_progress' as const },
+      { id: 'v3', overallStatus: 'submitted' as const },
+      { id: 'v4', overallStatus: 'approved' as const },
+      { id: 'v5', overallStatus: 'rejected' as const },
+    ]
+    const processing = filterVisaProcessingCases(cases)
+    expect(processing.map((c) => c.id)).toEqual(['v1', 'v2', 'v3', 'v5'])
+  })
+
+  it('invalidates visa granted queries and students when visa status changes', () => {
+    const hooksSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../hooks/use-visa.ts'),
+      'utf8'
+    )
+    expect(hooksSrc).toMatch(/useChangeVisaStatus[\s\S]*visaKeys\.all/)
+    expect(hooksSrc).toMatch(/useChangeVisaStatus[\s\S]*\['students'\]/)
   })
 })

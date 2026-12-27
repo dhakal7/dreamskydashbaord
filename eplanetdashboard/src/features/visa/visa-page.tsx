@@ -50,6 +50,14 @@ function resolveVisaStatus(status?: string): VisaStatus {
   return BACKEND_VISA_STATUS_MAP[status.toUpperCase()] ?? (status.toLowerCase() as VisaStatus)
 }
 
+/**
+ * Approved visa cases move to the Visa Granted section and must be removed
+ * from the Visa Processing queue.
+ */
+export function filterVisaProcessingCases<T extends { overallStatus: VisaStatus }>(cases: T[]): T[] {
+  return cases.filter((vc) => vc.overallStatus !== 'approved')
+}
+
 export default function VisaPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -122,9 +130,12 @@ export default function VisaPage() {
   const canManage = hasPermission(currentUser.role, 'visa.manage')
   const [formOpen, setFormOpen] = useState(false)
 
-  const visible = isMockMode()
+  const allVisible = isMockMode()
     ? visibleVisaCases(currentUser, visaCases, students)
     : visaCases
+
+  // Approved cases live in Visa Granted / Success — exclude them from Visa Processing cards & lists
+  const visible = useMemo(() => filterVisaProcessingCases(allVisible), [allVisible])
 
   const configuredCountryNames = useMemo(
     () => configuredCountries.map((c) => c.name),
@@ -179,7 +190,17 @@ export default function VisaPage() {
 
   const totalCount = scopedBeforeStatus.length
   const inProgressCount = scopedBeforeStatus.filter((vc) => vc.overallStatus === 'in_progress').length
-  const approvedCount = scopedBeforeStatus.filter((vc) => vc.overallStatus === 'approved').length
+  const approvedCount = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return allVisible.filter((vc) => {
+      if (vc.overallStatus !== 'approved') return false
+      if (q && !`${vc.studentName} ${vc.countryName} ${vc.universityName} ${vc.id}`.toLowerCase().includes(q)) {
+        return false
+      }
+      if (countryFilter !== 'all' && vc.countryName !== countryFilter) return false
+      return true
+    }).length
+  }, [allVisible, search, countryFilter])
   const rejectedCount = scopedBeforeStatus.filter((vc) => vc.overallStatus === 'rejected').length
 
   return (
@@ -241,11 +262,11 @@ export default function VisaPage() {
 
         <button
           type="button"
-          onClick={() => setStatusFilter((prev) => (prev === 'approved' ? 'all' : 'approved'))}
+          onClick={() => navigate('/visa-granted')}
           className={cn(
-            'rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between shadow-sm text-left transition-all hover:border-primary/50 hover:shadow-md cursor-pointer',
-            statusFilter === 'approved' && 'ring-2 ring-primary border-primary bg-primary/[0.03]'
+            'rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between shadow-sm text-left transition-all hover:border-emerald-400 hover:shadow-md cursor-pointer'
           )}
+          title="View approved students in Visa Granted / Success"
         >
           <div>
             <p className="text-xs text-muted-foreground font-medium">Approved</p>
@@ -292,7 +313,6 @@ export default function VisaPage() {
             <SelectItem value="not_started">Not Started</SelectItem>
             <SelectItem value="in_progress">In Progress</SelectItem>
             <SelectItem value="submitted">Submitted</SelectItem>
-            <SelectItem value="approved">Approved</SelectItem>
             <SelectItem value="rejected">Rejected</SelectItem>
           </SelectContent>
         </Select>
