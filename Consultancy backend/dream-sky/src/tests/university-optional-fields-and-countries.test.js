@@ -133,6 +133,18 @@ test("Issue 2 — University Ranking & Acceptance Rate Optional on Backend", asy
         assert.equal(res2.statusCode, 201);
         assert.equal(res2.body.data.ranking, null);
         assert.equal(res2.body.data.visaSuccessRate, null);
+
+        const res3 = await invokeController(universityController.createUniversity, {
+            body: {
+                name: "Global College Malta",
+                countryId: "c-mt",
+                website: "https://gcm.edu.mt",
+            },
+        });
+
+        assert.equal(res3.statusCode, 201);
+        assert.equal(res3.body.data.city, null);
+        assert.equal(res3.body.data.website, "https://gcm.edu.mt");
     });
 
     await t.test("createUniversity accepts acceptanceRate alias and validates ranges when provided", async () => {
@@ -275,4 +287,3 @@ test("Issue 3 — Study Destination Countries Seed, Non-Destructive Catalog & EU
         }
     });
 });
-

@@ -1,23 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { parseUniversityFormValues } from './components/university-dialog'
+import { normalizeUniversityWebsite, parseUniversityFormValues } from './components/university-dialog'
 import { formatUniversityAcceptanceRate, formatUniversityRanking } from './components/university-columns'
 import { adaptApiUniversity } from './universities-page'
 
 describe('Issue 2 — University Ranking & Acceptance Rate Optional on Frontend', () => {
-  it('parseUniversityFormValues allows empty ranking and acceptanceRate as null', () => {
+  it('parseUniversityFormValues allows empty ranking, acceptanceRate, city, and normalizes website URL', () => {
     const parsed = parseUniversityFormValues({
       name: 'University of Malta',
       countryId: 'c-mt',
-      city: 'Msida',
+      city: '',
+      website: 'www.um.edu.mt',
       ranking: '',
       acceptanceRate: '   ',
       tuitionFromUsd: '12000',
     })
 
     expect(parsed.error).toBeNull()
+    expect(parsed.values?.city).toBe('')
+    expect(parsed.values?.website).toBe('https://www.um.edu.mt')
     expect(parsed.values?.ranking).toBeNull()
     expect(parsed.values?.acceptanceRate).toBeNull()
     expect(parsed.values?.tuitionFromUsd).toBe(12000)
+
+    expect(normalizeUniversityWebsite('')).toBeNull()
+    expect(normalizeUniversityWebsite('  https://harvard.edu ')).toBe('https://harvard.edu')
   })
 
   it('parseUniversityFormValues validates ranking (>= 1) and acceptanceRate (0..100) only when provided', () => {
@@ -143,6 +149,17 @@ describe('Issue 3 — University Country Dropdown Destinations & EUR Currency Su
     expect(dialogSrc).toContain('useCountryOptions')
     expect(dialogSrc).toContain('useCreateCountry')
     expect(dialogSrc).toContain('+ Add Country')
+    expect(dialogSrc).toContain('Website URL')
+    expect(dialogSrc).toContain('getCountryCurrency')
+  })
+
+  it('formats tuition currency dynamically for United States (USD) and Australia (AUD)', async () => {
+    const { getCountryCurrency, formatCountryTuition } = await import('@/lib/country-currency')
+
+    expect(getCountryCurrency('United States')).toEqual({ code: 'USD', symbol: '$' })
+    expect(formatCountryTuition(25000, 'United States')).toBe('$25,000')
+    expect(getCountryCurrency('Australia')).toEqual({ code: 'AUD', symbol: 'A$' })
+    expect(formatCountryTuition(25000, 'Australia')).toBe('A$25,000')
   })
 })
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Plus, AlertTriangle } from 'lucide-react'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { isMockMode } from '@/lib/api-client'
 import { getCountryFlag } from '@/lib/country-flags'
+import { getCountryCurrency } from '@/lib/country-currency'
 import { useCountriesStore } from '@/features/countries/store'
 import {
   useCountryOptions,
@@ -25,6 +26,7 @@ export interface UniversityFormRawInput {
   name: string
   countryId: string
   city: string
+  website?: string
   ranking: string
   acceptanceRate: string
   tuitionFromUsd: string
@@ -34,9 +36,17 @@ export interface ParsedUniversityFormValues {
   name: string
   countryId: string
   city: string
+  website: string | null
   ranking: number | null
   acceptanceRate: number | null
   tuitionFromUsd: number
+}
+
+export function normalizeUniversityWebsite(raw?: string | null): string | null {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return null
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  return `https://${trimmed}`
 }
 
 export function parseUniversityFormValues(
@@ -46,8 +56,8 @@ export function parseUniversityFormValues(
   const trimmedCity = input.city.trim()
   const trimmedCountryId = input.countryId.trim()
 
-  if (!trimmedName || !trimmedCity) {
-    return { values: null, error: 'Name and city are required' }
+  if (!trimmedName) {
+    return { values: null, error: 'University name is required' }
   }
   if (!trimmedCountryId) {
     return { values: null, error: 'Country is required' }
@@ -88,6 +98,7 @@ export function parseUniversityFormValues(
       name: trimmedName,
       countryId: trimmedCountryId,
       city: trimmedCity,
+      website: normalizeUniversityWebsite(input.website),
       ranking: parsedRanking,
       acceptanceRate: parsedAcceptance,
       tuitionFromUsd: parsedTuition,
@@ -117,6 +128,7 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
   const [newCountryName, setNewCountryName] = useState('')
   const [newCountryCode, setNewCountryCode] = useState('')
   const [city, setCity] = useState('')
+  const [website, setWebsite] = useState('')
   const [ranking, setRanking] = useState('')
   const [scholarshipAvailable, setScholarshipAvailable] = useState(false)
   const [scholarshipDetail, setScholarshipDetail] = useState('')
@@ -127,13 +139,19 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
   const [error, setError] = useState('')
 
   const isEditing = university !== null
+  const selectedCountry = countries.find((c) => c.id === countryId)
+  const selectedCurrency = getCountryCurrency(
+    selectedCountry ? { code: selectedCountry.code, name: selectedCountry.name } : undefined
+  )
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       if (university) {
         setName(university.name)
         setCountryId(university.countryId)
         setCity(university.city === '—' ? '' : university.city)
+        setWebsite(university.website || '')
         setRanking(university.ranking != null && university.ranking > 0 ? String(university.ranking) : '')
         setScholarshipAvailable(Boolean(university.scholarshipAvailable))
         setScholarshipDetail(university.scholarshipDetail || '')
@@ -145,6 +163,7 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
         setName('')
         setCountryId(countries[0]?.id || '')
         setCity('')
+        setWebsite('')
         setRanking('')
         setScholarshipAvailable(false)
         setScholarshipDetail('')
@@ -157,8 +176,11 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
       setNewCountryName('')
       setNewCountryCode('')
       setError('')
+    } else if (open && !isEditing && !countryId && countries.length > 0) {
+      setCountryId(countries[0].id)
     }
-  }, [open, university, countries])
+    wasOpenRef.current = open
+  }, [open, university, countries, isEditing, countryId])
 
   async function handleQuickAddCountry() {
     const trimmedName = newCountryName.trim()
@@ -209,6 +231,7 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
       name,
       countryId,
       city,
+      website,
       ranking,
       acceptanceRate,
       tuitionFromUsd,
@@ -229,7 +252,8 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
             body: {
               name: values.name,
               countryId: values.countryId,
-              city: values.city,
+              city: values.city || null,
+              website: values.website,
               ranking: values.ranking,
               visaSuccessRate: values.acceptanceRate,
             },
@@ -247,6 +271,7 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
         name: values.name,
         countryId: values.countryId,
         city: values.city,
+        website: values.website,
         ranking: values.ranking,
         scholarshipAvailable,
         scholarshipDetail: scholarshipAvailable ? scholarshipDetail.trim() || undefined : undefined,
@@ -261,7 +286,8 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
           {
             name: values.name,
             countryId: values.countryId,
-            city: values.city,
+            city: values.city || null,
+            website: values.website,
             ranking: values.ranking,
             visaSuccessRate: values.acceptanceRate,
           },
@@ -278,6 +304,7 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
         name: values.name,
         countryId: values.countryId,
         city: values.city,
+        website: values.website,
         ranking: values.ranking,
         scholarshipAvailable,
         scholarshipDetail: scholarshipAvailable ? scholarshipDetail.trim() || undefined : undefined,
@@ -332,9 +359,23 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
               </Select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">City</label>
+              <label className="text-xs font-semibold text-foreground">
+                City <span className="font-normal text-muted-foreground">(Optional)</span>
+              </label>
               <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Melbourne" />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">
+              Website URL <span className="font-normal text-muted-foreground">(Optional)</span>
+            </label>
+            <Input
+              type="url"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              placeholder="e.g. https://www.unimelb.edu.au"
+            />
           </div>
 
           {showAddCountry && (
@@ -388,8 +429,10 @@ export function UniversityDialog({ university, open, onOpenChange }: UniversityD
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Tuition From (USD/yr)</label>
-            <Input type="number" min={0} value={tuitionFromUsd} onChange={(e) => setTuitionFromUsd(e.target.value)} placeholder="e.g. 24000" />
+            <label className="text-xs font-semibold text-foreground">
+              Tuition From ({selectedCurrency.code}/yr) <span className="font-normal text-muted-foreground">(Optional)</span>
+            </label>
+            <Input type="number" min={0} value={tuitionFromUsd} onChange={(e) => setTuitionFromUsd(e.target.value)} placeholder={`e.g. 24000 (${selectedCurrency.code})`} />
           </div>
 
           <div className="space-y-1.5">

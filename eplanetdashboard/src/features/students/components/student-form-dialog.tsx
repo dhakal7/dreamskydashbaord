@@ -17,6 +17,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
 import { useCountryOptions } from '@/hooks/use-universities'
+import { getCountryCurrency } from '@/lib/country-currency'
 import { isMockMode } from '@/lib/api-client'
 import { useStudentsStore } from '../store'
 import { useCreateStudent, useUpdateStudent } from '@/hooks/use-students'
@@ -658,8 +659,8 @@ export function StudentFormDialog({ open, onOpenChange, student }: StudentFormDi
                     </Select>
                   )} />
                 </FieldWrap>
-                <FieldWrap label="Budget (USD)" error={errors.budgetUsd?.message}>
-                  <Input {...form.register('budgetUsd')} type="number" placeholder="15000" />
+                <FieldWrap label={`Budget (${getCountryCurrency(watchCountries?.[0]).code})`} error={errors.budgetUsd?.message}>
+                  <Input {...form.register('budgetUsd')} type="number" placeholder={`15000 (${getCountryCurrency(watchCountries?.[0]).code})`} />
                 </FieldWrap>
               </div>
             </div>

@@ -10,7 +10,7 @@ import { useVisaStore } from '@/features/visa/store'
 import { useApplications } from '@/hooks/use-applications'
 import { useVisaCases } from '@/hooks/use-visa'
 import { isMockMode } from '@/lib/api-client'
-import { formatCurrency } from '@/lib/utils'
+import { formatCountryTuition } from '@/lib/country-currency'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { StartVisaDialog } from './start-visa-dialog'
@@ -99,13 +99,17 @@ export function ApplicationsTab({ student }: { student: Student }) {
         universityName: app.university?.name ?? 'Unknown University',
         courseId: app.courseId ?? '',
         courseName: app.course?.name ?? 'Course',
-        countryName: 'General',
+        countryName:
+          (app.university as any)?.country?.name ??
+          (app.course as any)?.university?.country?.name ??
+          student.preferredCountries?.[0] ??
+          'General',
         stage: resolveAppStage(app.status, app.offers),
         counselorId: '',
         counselorName: 'Counselor',
         submittedDate: app.submittedAt ?? app.createdAt,
         intake: (app as any).intake || (app.intakeMonth && app.intakeYear ? `${app.intakeMonth} ${app.intakeYear}` : 'Upcoming'),
-        tuitionUsd: 15000,
+        tuitionUsd: typeof (app.course as any)?.tuitionFee === 'number' ? (app.course as any).tuitionFee : 15000,
         lastUpdate: app.updatedAt ?? app.createdAt,
         visaCase: (app as any).visaCase,
       }))
@@ -182,7 +186,7 @@ export function ApplicationsTab({ student }: { student: Student }) {
                     </td>
                     <td className="whitespace-nowrap px-3.5 py-2.5">
                       <p className="text-[13px]">{app.courseName}</p>
-                      <p className="text-xs text-muted-foreground font-tabular">{formatCurrency(app.tuitionUsd)}</p>
+                      <p className="text-xs text-muted-foreground font-tabular">{formatCountryTuition(app.tuitionUsd, app.countryName)}</p>
                     </td>
                     <td className="whitespace-nowrap px-3.5 py-2.5">
                       <ApplicationStageBadge stage={app.stage} />

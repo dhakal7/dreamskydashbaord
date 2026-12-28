@@ -8,7 +8,7 @@ import { DataTable } from '@/components/shared/data-table'
 import { universityColumns } from './components/university-columns'
 import { UniversityFiltersBar, defaultUniversityFilters, type UniversityFilters } from './components/university-filters'
 import { toast } from 'sonner'
-import { formatCurrency } from '@/lib/utils'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { useCoursesStore } from '@/features/courses/store'
@@ -50,6 +50,7 @@ export function adaptApiUniversity(u: any): University {
     countryName: u.country?.name ?? 'Country',
     flag,
     city: u.city ?? '—',
+    website: u.website ?? u.websiteUrl ?? null,
     ranking,
     logoInitial: (u.name?.trim()?.[0] ?? 'U').toUpperCase(),
     scholarshipAvailable: typeof u.scholarshipAvailable === 'boolean' ? u.scholarshipAvailable : false,
@@ -109,6 +110,12 @@ export default function UniversitiesPage() {
   const avgTuition = unisWithTuition.length > 0
     ? Math.round(unisWithTuition.reduce((sum, u) => sum + u.tuitionFromUsd, 0) / unisWithTuition.length)
     : 0
+  const tuitionCurrencies = Array.from(
+    new Set(
+      (unisWithTuition.length > 0 ? unisWithTuition : filtered).map((u) => getCountryCurrency(u.countryName).code)
+    )
+  )
+  const avgTuitionCurrencyCode = tuitionCurrencies.length === 1 ? tuitionCurrencies[0] : 'USD'
   const uniqueCountries = new Set(filtered.map((u) => u.countryName)).size
 
   const columns = useMemo(() => {
@@ -193,8 +200,12 @@ export default function UniversitiesPage() {
         </Card>
         <Card className="p-4 flex items-center justify-between border-border/70 shadow-sm">
           <div>
-            <p className="text-xs text-muted-foreground font-medium">Avg. Tuition</p>
-            <p className="mt-1 text-2xl font-bold font-tabular">{formatCurrency(avgTuition, 'USD')}</p>
+            <p className="text-xs text-muted-foreground font-medium">
+              Avg. Tuition{tuitionCurrencies.length === 1 ? ` (${avgTuitionCurrencyCode})` : ''}
+            </p>
+            <p className="mt-1 text-2xl font-bold font-tabular">
+              {avgTuition > 0 ? formatCountryTuition(avgTuition, { currency: avgTuitionCurrencyCode }) : '—'}
+            </p>
           </div>
           <div className="size-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
             <DollarSign className="size-5" />

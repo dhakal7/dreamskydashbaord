@@ -3,7 +3,7 @@ import { Sparkles, CheckCircle2, TrendingUp, ShieldCheck, Loader2, Edit2, AlertT
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { formatCurrency } from '@/lib/utils'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { EditStudyPreferencesDialog } from '../section-edit-dialogs'
@@ -76,8 +76,12 @@ export function PreferencesTab({ student }: { student: Student }) {
             <p className="mt-0.5 text-[13px] font-medium capitalize">{student.preferredLevel}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Budget</p>
-            <p className="mt-0.5 font-tabular text-[13px] font-medium">{formatCurrency(student.budgetUsd)}</p>
+            <p className="text-xs text-muted-foreground">
+              Budget ({getCountryCurrency(student.preferredCountries[0]).code})
+            </p>
+            <p className="mt-0.5 font-tabular text-[13px] font-medium">
+              {formatCountryTuition(student.budgetUsd, student.preferredCountries[0])}
+            </p>
           </div>
         </div>
       </Card>
@@ -137,7 +141,9 @@ export function PreferencesTab({ student }: { student: Student }) {
                 <div className="text-right">
                   <span className="text-sm font-bold font-tabular text-brand-600">{item.score}% Match</span>
                   {item.tuitionFee && (
-                    <p className="text-xs text-muted-foreground">{formatCurrency(item.tuitionFee)} / yr</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatCountryTuition(item.tuitionFee, item.country)} / yr
+                    </p>
                   )}
                 </div>
               </div>

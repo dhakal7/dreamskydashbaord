@@ -12,6 +12,7 @@ import { SearchableUniversityPicker } from '@/components/shared/searchable-unive
 import { useUniversitiesStore } from '@/features/universities/store'
 import { useCreateCourse, useUpdateCourse } from '@/hooks/use-universities'
 import { isMockMode } from '@/lib/api-client'
+import { getCountryCurrency } from '@/lib/country-currency'
 import { useCoursesStore } from '../store'
 import type { StudyLevel } from '@/types'
 
@@ -72,6 +73,8 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
   const [error, setError] = useState('')
 
   const isEditing = course !== null
+  const selectedUniversity = universities.find((u) => u.id === universityId)
+  const selectedCurrency = getCountryCurrency(selectedUniversity?.countryName)
 
   // Track whether the dialog was previously open so we only reset on
   // open→true transitions, not on every re-render caused by `universities`
@@ -128,6 +131,7 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
               durationMonths: parseInt(duration, 10) || 12,
               intakeDates: intakeArr,
               tuitionFee: tuition,
+              currency: selectedCurrency.code,
               fieldOfStudy: field.trim(),
             } as any,
           },
@@ -252,8 +256,10 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Tuition (USD/yr)</label>
-            <Input type="number" min={0} value={tuitionUsd} onChange={(e) => setTuitionUsd(e.target.value)} placeholder="e.g. 24000" />
+            <label className="text-xs font-semibold text-foreground">
+              Tuition ({selectedCurrency.code}/yr)
+            </label>
+            <Input type="number" min={0} value={tuitionUsd} onChange={(e) => setTuitionUsd(e.target.value)} placeholder={`e.g. 24000 (${selectedCurrency.code})`} />
           </div>
 
           <div className="space-y-1.5">

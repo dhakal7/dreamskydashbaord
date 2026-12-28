@@ -125,6 +125,7 @@ export interface University {
   countryName: string
   flag: string
   city: string
+  website?: string | null
   ranking: number | null
   logoInitial: string
   scholarshipAvailable: boolean

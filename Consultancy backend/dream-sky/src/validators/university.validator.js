@@ -62,8 +62,8 @@ function validateCreateUniversity(body = {}) {
   const countryId = typeof body.countryId === "string" ? body.countryId.trim() : "";
   const city = typeof body.city === "string" ? body.city.trim() : "";
 
-  if (!name || !countryId || !city) {
-    throw new AppError("Fields `name`, `countryId`, and `city` are required.", 400);
+  if (!name || !countryId) {
+    throw new AppError("Fields `name` and `countryId` are required.", 400);
   }
 
   const ranking = parseOptionalRanking(body.ranking);
@@ -73,7 +73,7 @@ function validateCreateUniversity(body = {}) {
   return {
     name,
     countryId,
-    city,
+    city: city || null,
     website: website ?? null,
     ranking: ranking ?? null,
     visaSuccessRate: visaSuccessRate ?? null,

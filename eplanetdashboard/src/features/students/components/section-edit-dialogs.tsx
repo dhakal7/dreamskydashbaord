@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select'
 import { useCountryOptions } from '@/hooks/use-universities'
 import { getCountryFlag } from '@/lib/country-flags'
+import { getCountryCurrency } from '@/lib/country-currency'
 import { isMockMode } from '@/lib/api-client'
 import { useStudentsStore } from '../store'
 import { useUpdateStudent } from '@/hooks/use-students'
@@ -415,7 +416,9 @@ export function EditStudyPreferencesDialog({
                 </Select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Budget (USD)</label>
+                <label className="text-xs font-medium text-muted-foreground">
+                  Budget ({getCountryCurrency(preferredCountries[0]).code})
+                </label>
                 <Input type="number" value={budgetUsd} onChange={(e) => setBudgetUsd(e.target.value)} />
               </div>
             </div>

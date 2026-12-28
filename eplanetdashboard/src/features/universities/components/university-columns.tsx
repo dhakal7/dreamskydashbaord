@@ -1,7 +1,8 @@
 import type { ColumnDef } from '@tanstack/react-table'
+import { ExternalLink } from 'lucide-react'
 import type { University } from '@/types'
 import { Badge } from '@/components/ui/badge'
-import { formatCurrency } from '@/lib/utils'
+import { formatCountryTuition } from '@/lib/country-currency'
 import { getCountryFlag } from '@/lib/country-flags'
 
 export function formatUniversityRanking(ranking: number | null | undefined): string {
@@ -24,6 +25,9 @@ export const universityColumns: ColumnDef<University>[] = [
     header: 'University',
     cell: ({ row }) => {
       const uni = row.original
+      const href = uni.website
+        ? (/^https?:\/\//i.test(uni.website) ? uni.website : `https://${uni.website}`)
+        : null
       return (
         <div className="flex items-center gap-2.5">
           <div className="size-9 rounded-full bg-brand-50 dark:bg-brand-950/20 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-sm shrink-0">
@@ -31,7 +35,20 @@ export const universityColumns: ColumnDef<University>[] = [
           </div>
           <div className="min-w-0">
             <p className="font-medium text-foreground truncate">{uni.name}</p>
-            <p className="text-xs text-muted-foreground">{uni.city || '—'}</p>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{uni.city || '—'}</span>
+              {href && (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-primary hover:underline"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Website <ExternalLink className="size-2.5" />
+                </a>
+              )}
+            </div>
           </div>
         </div>
       )
@@ -97,7 +114,9 @@ export const universityColumns: ColumnDef<University>[] = [
       const tuition = row.original.tuitionFromUsd
       return (
         <span className="font-tabular text-sm font-medium">
-          {typeof tuition === 'number' && tuition > 0 ? formatCurrency(tuition, 'USD') : '—'}
+          {typeof tuition === 'number' && tuition > 0
+            ? formatCountryTuition(tuition, row.original.countryName)
+            : '—'}
         </span>
       )
     },

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/shared/empty-state'
-import { formatCurrency } from '@/lib/utils'
+import { formatCountryTuition } from '@/lib/country-currency'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { useCoursesStore } from './store'
@@ -264,7 +264,7 @@ export default function CoursesPage() {
                     <div className="flex items-center gap-1.5">
                       <DollarSign className="size-3.5 text-muted-foreground" />
                       <span className="text-muted-foreground">Tuition:</span>
-                      <span className="font-medium text-foreground font-tabular">{formatCurrency(course.tuitionUsd, 'USD')}/yr</span>
+                      <span className="font-medium text-foreground font-tabular">{formatCountryTuition(course.tuitionUsd, course.countryName)}/yr</span>
                     </div>
                   </div>
 
