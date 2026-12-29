@@ -9,6 +9,7 @@ import {
   applicationApi,
   type ApplicationListParams,
   type CreateApplicationBody,
+  type UpdateApplicationBody,
 } from '@/api/application-api'
 import { useApplicationsStore } from '@/features/applications/store'
 
@@ -48,6 +49,25 @@ export function useCreateApplication() {
       toast.success('Application created')
     },
     onError: (err: Error) => toast.error(err.message),
+  })
+}
+
+export function useUpdateApplication() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateApplicationBody }) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return applicationApi.update(id, body)
+    },
+    onSuccess: (_d, { id }) => {
+      qc.invalidateQueries({ queryKey: applicationKeys.all })
+      qc.invalidateQueries({ queryKey: applicationKeys.detail(id) })
+      qc.invalidateQueries({ queryKey: ['visa-cases'] })
+      qc.invalidateQueries({ queryKey: ['students'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      toast.success('Application details updated')
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update application'),
   })
 }
 

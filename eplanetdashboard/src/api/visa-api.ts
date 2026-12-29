@@ -51,11 +51,14 @@ export interface ApiVisaCase {
   student?: { id: string; firstName: string; lastName: string }
   application?: {
     id: string
+    universityId?: string | null
+    courseId?: string | null
+    tuitionFee?: number | null
     status: string
     intake: string | null
     student?: { id: string; firstName: string; lastName: string; email: string; notes?: string | null; academicBackground?: Record<string, unknown> | null }
-    university?: { id: string; name: string; country?: { id: string; name: string } | null } | null
-    course?: { id: string; name: string; level: string } | null
+    university?: { id: string; name: string; country?: { id: string; name: string; code?: string | null } | null } | null
+    course?: { id: string; name: string; level: string; tuitionFee?: number | null; currency?: string | null } | null
   }
 }
 
@@ -80,6 +83,17 @@ export interface CreateVisaCaseBody {
   country?: string
   visaType?: string
   notes?: string
+}
+
+export interface UpdateVisaCaseBody {
+  country?: string
+  visaType?: string
+  embassy?: string
+  notes?: string
+  resubmissionLink?: string
+  universityId?: string
+  courseId?: string
+  tuitionFee?: number | null
 }
 
 export interface DepartureDetails {
@@ -194,7 +208,7 @@ export const visaApi = {
   create(body: CreateVisaCaseBody): Promise<ApiVisaCase> {
     return api.post('/visa-cases', body)
   },
-  update(id: string, body: Partial<CreateVisaCaseBody>): Promise<ApiVisaCase> {
+  update(id: string, body: UpdateVisaCaseBody): Promise<ApiVisaCase> {
     return api.put(`/visa-cases/${id}`, body)
   },
   changeStatus(

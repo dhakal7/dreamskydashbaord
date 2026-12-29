@@ -68,7 +68,14 @@ export default function ApplicationsPage() {
         deferredToIntake: app.deferredToIntake ?? null,
         rejectionReason: resolveRejectionReason(app),
         withdrawnReason: app.withdrawnReason ?? null,
-        tuitionUsd: typeof (app.course as any)?.tuitionFee === 'number' ? (app.course as any).tuitionFee : 15000,
+        tuitionUsd:
+          typeof app.tuitionFee === 'number'
+            ? app.tuitionFee
+            : typeof app.effectiveTuitionFee === 'number'
+              ? app.effectiveTuitionFee
+              : typeof (app.course as any)?.tuitionFee === 'number'
+                ? (app.course as any).tuitionFee
+                : 0,
         lastUpdate: app.updatedAt ?? app.createdAt,
       }))
     : mockApplications

@@ -5,7 +5,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isMockMode } from '@/lib/api-client'
-import { visaApi, type VisaCaseListParams, type CreateVisaCaseBody } from '@/api/visa-api'
+import {
+  visaApi,
+  type VisaCaseListParams,
+  type CreateVisaCaseBody,
+  type UpdateVisaCaseBody,
+} from '@/api/visa-api'
 
 export const visaKeys = {
   all: ['visa-cases'] as const,
@@ -78,6 +83,25 @@ export function useCreateVisaCase() {
       toast.success('Visa case created')
     },
     onError: (err: Error) => toast.error(err.message),
+  })
+}
+
+export function useUpdateVisaCase() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateVisaCaseBody }) => {
+      if (isMockMode()) return Promise.resolve(null as never)
+      return visaApi.update(id, body)
+    },
+    onSuccess: (_d, { id }) => {
+      qc.invalidateQueries({ queryKey: visaKeys.all })
+      qc.invalidateQueries({ queryKey: visaKeys.detail(id) })
+      qc.invalidateQueries({ queryKey: ['applications'] })
+      qc.invalidateQueries({ queryKey: ['students'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      toast.success('Visa case placement & fee updated')
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update visa case'),
   })
 }
 

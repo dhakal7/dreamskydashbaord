@@ -636,6 +636,7 @@ model Application {
   studentId        String
   universityId     String
   courseId         String
+  tuitionFee       Float?
   status           ApplicationStatus @default(DRAFT)
   intake           String?
   deferredToIntake String?

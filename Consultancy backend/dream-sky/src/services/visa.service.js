@@ -258,6 +258,9 @@ const includeRelations = {
     application: {
         select: {
             id: true,
+            universityId: true,
+            courseId: true,
+            tuitionFee: true,
             status: true,
             intake: true,
             student: {
@@ -278,10 +281,10 @@ const includeRelations = {
                 select: {
                     id: true,
                     name: true,
-                    country: { select: { id: true, name: true } },
+                    country: { select: { id: true, name: true, code: true } },
                 },
             },
-            course: { select: { id: true, name: true, level: true } },
+            course: { select: { id: true, name: true, level: true, tuitionFee: true, currency: true } },
         },
     },
 };
@@ -668,6 +671,104 @@ const updateVisaCase = async (id, data, currentUser = null) => {
     if (data.country !== undefined) update.country = isPlaceholderCountry(data.country) ? null : data.country.trim();
     if (data.notes !== undefined) update.notes = data.notes?.trim() || null;
     if (data.resubmissionLink !== undefined) update.resubmissionLink = data.resubmissionLink?.trim() || null;
+
+    // Allow editing linked Application placement (university, course, per-student tuition fee) from Visa Processing
+    const appUpdate = {};
+    let resolvedUniCountry = null;
+
+    if (data.universityId !== undefined && data.universityId !== null && String(data.universityId).trim() !== "") {
+        const university = await prisma.university.findUnique({
+            where: { id: String(data.universityId).trim() },
+            select: { id: true, name: true, country: { select: { id: true, name: true } } },
+        });
+        if (!university) throw AppError.notFound("University not found.", "UNIVERSITY_NOT_FOUND");
+        appUpdate.universityId = university.id;
+        resolvedUniCountry = university.country?.name || null;
+    }
+
+    if (data.courseId !== undefined && data.courseId !== null && String(data.courseId).trim() !== "") {
+        const course = await prisma.course.findUnique({
+            where: { id: String(data.courseId).trim() },
+            select: { id: true, universityId: true, name: true },
+        });
+        if (!course) throw AppError.notFound("Course not found.", "COURSE_NOT_FOUND");
+        appUpdate.courseId = course.id;
+        if (!appUpdate.universityId && course.universityId && course.universityId !== existing.application?.universityId) {
+            const courseUni = await prisma.university.findUnique({
+                where: { id: course.universityId },
+                select: { id: true, country: { select: { id: true, name: true } } },
+            });
+            if (courseUni) {
+                appUpdate.universityId = courseUni.id;
+                resolvedUniCountry = courseUni.country?.name || null;
+            }
+        }
+    }
+
+    if (data.tuitionFee !== undefined) {
+        if (data.tuitionFee === null || data.tuitionFee === "") {
+            appUpdate.tuitionFee = null;
+        } else {
+            const parsedFee = Number(data.tuitionFee);
+            if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+                throw AppError.badRequest("tuitionFee must be a non-negative number.", "VALIDATION_ERROR");
+            }
+            appUpdate.tuitionFee = parsedFee;
+        }
+    }
+
+    if (Object.keys(appUpdate).length > 0) {
+        const appId = existing.applicationId || existing.application?.id;
+        if (!appId) {
+            throw AppError.badRequest("No linked application found for this visa case.", "MISSING_APPLICATION");
+        }
+        await prisma.application.update({
+            where: { id: appId },
+            data: appUpdate,
+        });
+
+        // Keep VisaCase country in sync when university changes (unless country explicitly provided)
+        if (resolvedUniCountry && data.country === undefined) {
+            update.country = resolvedUniCountry;
+        }
+
+        // Best-effort audit logs on the Application record
+        const actorId = currentUser.userId || currentUser.id;
+        const safeAuditCreate = async (payload) => {
+            if (!prisma.auditLog || typeof prisma.auditLog.create !== "function") return null;
+            return Promise.resolve(prisma.auditLog.create({ data: payload })).catch(() => {});
+        };
+        if (appUpdate.universityId && appUpdate.universityId !== existing.application?.universityId) {
+            await safeAuditCreate({
+                actorId,
+                entity: "Application",
+                entityId: appId,
+                field: "universityId",
+                oldValue: existing.application?.universityId || null,
+                newValue: appUpdate.universityId,
+            });
+        }
+        if (appUpdate.courseId && appUpdate.courseId !== existing.application?.courseId) {
+            await safeAuditCreate({
+                actorId,
+                entity: "Application",
+                entityId: appId,
+                field: "courseId",
+                oldValue: existing.application?.courseId || null,
+                newValue: appUpdate.courseId,
+            });
+        }
+        if (Object.prototype.hasOwnProperty.call(appUpdate, "tuitionFee") && appUpdate.tuitionFee !== existing.application?.tuitionFee) {
+            await safeAuditCreate({
+                actorId,
+                entity: "Application",
+                entityId: appId,
+                field: "tuitionFee",
+                oldValue: existing.application?.tuitionFee != null ? String(existing.application.tuitionFee) : null,
+                newValue: appUpdate.tuitionFee != null ? String(appUpdate.tuitionFee) : null,
+            });
+        }
+    }
 
     const updated = await prisma.visaCase.update({ where: { id }, data: update, include: includeRelations });
     return formatVisaCase(updated);

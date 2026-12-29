@@ -12,9 +12,15 @@ const validateCreateApplication = ({ studentId, universityId, courseId }) => {
     if (errors.length) throw AppError.badRequest(errors.join(" "), "VALIDATION_ERROR");
 };
 
-const validateUpdateApplication = ({ priority }) => {
+const validateUpdateApplication = ({ priority, tuitionFee }) => {
     if (priority && !VALID_PRIORITIES.includes(priority))
         throw AppError.badRequest(`Invalid priority. Must be one of: ${VALID_PRIORITIES.join(", ")}`, "VALIDATION_ERROR");
+    if (tuitionFee !== undefined && tuitionFee !== null && tuitionFee !== "") {
+        const fee = Number(tuitionFee);
+        if (!Number.isFinite(fee) || fee < 0) {
+            throw AppError.badRequest("tuitionFee must be a non-negative number.", "VALIDATION_ERROR");
+        }
+    }
 };
 
 const validateStatusChange = ({ status, rejectionReason, notes, deferredToIntake, newIntake }) => {

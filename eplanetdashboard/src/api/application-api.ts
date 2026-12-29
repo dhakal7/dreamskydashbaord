@@ -11,6 +11,8 @@ export interface ApiApplication {
   studentId: string
   universityId: string | null
   courseId: string | null
+  tuitionFee?: number | null
+  effectiveTuitionFee?: number | null
   status: string
   intake?: string | null
   deferredToIntake?: string | null
@@ -24,8 +26,8 @@ export interface ApiApplication {
   createdAt: string
   updatedAt: string
   student?: { id: string; firstName: string; lastName: string }
-  university?: { id: string; name: string; country?: { id: string; name: string } | null } | null
-  course?: { id: string; name: string } | null
+  university?: { id: string; name: string; country?: { id: string; name: string; code?: string | null } | null } | null
+  course?: { id: string; name: string; level?: string | null; tuitionFee?: number | null; currency?: string | null } | null
   offers?: ApiOffer[]
 }
 
@@ -58,9 +60,19 @@ export interface CreateApplicationBody {
   studentId: string
   universityId?: string
   courseId?: string
+  tuitionFee?: number | null
   intake?: string
   intakeMonth?: string
   intakeYear?: number
+  notes?: string
+}
+
+export interface UpdateApplicationBody {
+  universityId?: string
+  courseId?: string
+  tuitionFee?: number | null
+  intake?: string
+  priority?: string
   notes?: string
 }
 
@@ -74,7 +86,7 @@ export const applicationApi = {
   create(body: CreateApplicationBody): Promise<ApiApplication> {
     return api.post('/applications', body)
   },
-  update(id: string, body: Partial<CreateApplicationBody>): Promise<ApiApplication> {
+  update(id: string, body: UpdateApplicationBody): Promise<ApiApplication> {
     return api.put(`/applications/${id}`, body)
   },
   changeStatus(

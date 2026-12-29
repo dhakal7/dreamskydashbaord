@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, ShieldAlert, ShieldCheck, ChevronRight, CheckCircle2, Clock, Circle,
-  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2, Lock, Award, AlertTriangle, RotateCcw, FolderKanban,
+  MapPin, GraduationCap, Mail, Phone, Loader2, Trash2, Lock, Award, AlertTriangle, RotateCcw, FolderKanban, Pencil, DollarSign, BookOpen,
 } from 'lucide-react'
 import {
   Dialog,
@@ -29,12 +29,14 @@ import { Stepper, type Step, type TerminalStep } from '@/components/shared/stepp
 import { VisaStatusBadge, visaStatusMeta } from '@/components/shared/status-badges'
 import type { VisaCase, VisaChecklistEntry, VisaStep, VisaStatus } from '@/types'
 import { isMockMode } from '@/lib/api-client'
-import { useVisaCase, useChangeVisaStatus, useDeleteVisaCase, useUpdateVisaChecklist } from '@/hooks/use-visa'
+import { useVisaCase, useChangeVisaStatus, useDeleteVisaCase, useUpdateVisaChecklist, useUpdateVisaCase } from '@/hooks/use-visa'
 import { useStudent } from '@/hooks/use-students'
 import { adaptApiStudentToStudent } from '@/lib/student-adapter'
 import { VisaRefusalDialog } from './components/visa-refusal-dialog'
 import { evaluateVisaChecklist, resolveVisaCountryLabel } from './lib/visa-checklist'
 import { getCountryFlag } from '@/lib/country-flags'
+import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
+import { EditPlacementDialog, resolveEffectiveTuitionFee } from '@/components/shared/edit-placement-dialog'
 
 const BACKEND_VISA_STATUS_MAP: Record<string, VisaStatus> = {
   NOT_APPLIED: 'not_started',
@@ -82,6 +84,7 @@ export default function VisaCaseDetailPage() {
 
   const { data: apiVisaCase, isLoading: isLoadingVisaCase } = useVisaCase(id ?? '')
   const changeVisaStatusMutation = useChangeVisaStatus()
+  const updateVisaCaseMutation = useUpdateVisaCase()
   const updateChecklistMutation = useUpdateVisaChecklist()
   const deleteVisaCaseMutation = useDeleteVisaCase()
 
@@ -182,6 +185,7 @@ export default function VisaCaseDetailPage() {
   const [refusalDialogOpen, setRefusalDialogOpen] = useState(false)
   const [overrideDialogOpen, setOverrideDialogOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
+  const [editPlacementOpen, setEditPlacementOpen] = useState(false)
 
   const handleStatusChange = (
     newStatus: VisaStatus,
@@ -790,7 +794,20 @@ export default function VisaCaseDetailPage() {
 
           {/* University Info */}
           <Card className="p-5 border-border/70 shadow-sm space-y-3.5">
-            <h3 className="font-bold text-sm text-foreground uppercase tracking-wider">University Details</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-sm text-foreground uppercase tracking-wider">University Details</h3>
+              {canManage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs gap-1"
+                  onClick={() => setEditPlacementOpen(true)}
+                >
+                  <Pencil className="size-3" /> Edit
+                </Button>
+              )}
+            </div>
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <GraduationCap className="size-4 text-muted-foreground shrink-0" />
@@ -800,6 +817,29 @@ export default function VisaCaseDetailPage() {
                 <MapPin className="size-4 text-muted-foreground shrink-0" />
                 <span className="text-muted-foreground">{getCountryFlag(visaCase.countryName)} {visaCase.countryName}</span>
               </div>
+              {!isMockMode() && apiVisaCase?.application?.course?.name && (
+                <div className="flex items-center gap-2">
+                  <BookOpen className="size-4 text-muted-foreground shrink-0" />
+                  <span className="text-foreground">{apiVisaCase.application.course.name}</span>
+                </div>
+              )}
+              {!isMockMode() && (
+                <div className="flex items-center gap-2">
+                  <DollarSign className="size-4 text-muted-foreground shrink-0" />
+                  <span className="font-medium text-foreground font-tabular">
+                    {(() => {
+                      const fee = resolveEffectiveTuitionFee(
+                        apiVisaCase?.application?.tuitionFee,
+                        apiVisaCase?.application?.course?.tuitionFee,
+                        0
+                      )
+                      return fee > 0
+                        ? `${formatCountryTuition(fee, visaCase.countryName)} / yr (${getCountryCurrency(visaCase.countryName).code})`
+                        : '—'
+                    })()}
+                  </span>
+                </div>
+              )}
             </div>
           </Card>
         </div>
@@ -870,6 +910,42 @@ export default function VisaCaseDetailPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <EditPlacementDialog
+        open={editPlacementOpen}
+        onOpenChange={setEditPlacementOpen}
+        title="Edit Visa Country, University, Course & Fee"
+        initialCountryName={visaCase.countryName}
+        initialUniversityId={apiVisaCase?.application?.universityId ?? apiVisaCase?.application?.university?.id ?? null}
+        initialCourseId={apiVisaCase?.application?.courseId ?? apiVisaCase?.application?.course?.id ?? null}
+        initialTuitionFee={
+          !isMockMode()
+            ? resolveEffectiveTuitionFee(
+                apiVisaCase?.application?.tuitionFee,
+                apiVisaCase?.application?.course?.tuitionFee,
+                0
+              ) || null
+            : null
+        }
+        isPending={updateVisaCaseMutation.isPending}
+        onSave={async (values) => {
+          if (isMockMode()) {
+            toast.success('Updated in mock preview')
+            setEditPlacementOpen(false)
+            return
+          }
+          await updateVisaCaseMutation.mutateAsync({
+            id: visaCase.id,
+            body: {
+              country: values.countryName || undefined,
+              universityId: values.universityId,
+              ...(values.courseId ? { courseId: values.courseId } : {}),
+              tuitionFee: values.tuitionFee,
+            },
+          })
+          setEditPlacementOpen(false)
+        }}
+      />
     </div>
   )
 }

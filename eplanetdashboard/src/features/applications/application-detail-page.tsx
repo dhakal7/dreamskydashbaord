@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Mail, Phone, GraduationCap, MapPin, Calendar, DollarSign, User, ShieldAlert, Award, FileText, ChevronRight, Loader2, PlaneTakeoff, CalendarClock, Ban, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, GraduationCap, MapPin, Calendar, DollarSign, User, ShieldAlert, Award, FileText, ChevronRight, Loader2, PlaneTakeoff, CalendarClock, Ban, AlertTriangle, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -17,7 +17,7 @@ import { ApplicationStageBadge, applicationStageMeta } from '@/components/shared
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { isMockMode } from '@/lib/api-client'
-import { useApplication, useChangeApplicationStatus, applicationKeys } from '@/hooks/use-applications'
+import { useApplication, useChangeApplicationStatus, useUpdateApplication, applicationKeys } from '@/hooks/use-applications'
 import { useStudent } from '@/hooks/use-students'
 import { adaptApiStudentToStudent } from '@/lib/student-adapter'
 import { applicationApi } from '@/api/application-api'
@@ -29,6 +29,7 @@ import { ApplicationRejectionDialog } from './components/application-rejection-d
 import { INTENDED_INTAKE_OPTIONS } from '@/features/students/lib/intake-options'
 import { resolveAppStage as sharedResolveAppStage, resolveRejectionReason } from './lib/application-stage'
 import { formatCountryTuition, getCountryCurrency } from '@/lib/country-currency'
+import { EditPlacementDialog, resolveEffectiveTuitionFee } from '@/components/shared/edit-placement-dialog'
 
 // Helper to add days to a YYYY-MM-DD string
 function addDays(dateStr: string, days: number): string {
@@ -60,8 +61,10 @@ export default function ApplicationDetailPage() {
   const { data: apiApp, isLoading: isLoadingApiApp } = useApplication(id ?? '')
   const { data: apiVisaData } = useVisaCases()
   const changeStatusMutation = useChangeApplicationStatus()
+  const updateApplicationMutation = useUpdateApplication()
   const queryClient = useQueryClient()
   const [isUpdatingStage, setIsUpdatingStage] = useState(false)
+  const [editPlacementOpen, setEditPlacementOpen] = useState(false)
   const [visaDialogOpen, setVisaDialogOpen] = useState(false)
   const [rejectionDialogOpen, setRejectionDialogOpen] = useState(false)
   const [deferDialogOpen, setDeferDialogOpen] = useState(false)
@@ -71,6 +74,8 @@ export default function ApplicationDetailPage() {
   const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false)
   const [withdrawReason, setWithdrawReason] = useState('')
   const canStartVisa = hasPermission(currentUser.role, 'visa.manage') ||
+    (currentUser.role !== 'student' && currentUser.role !== 'referral_agent')
+  const canEditPlacement = hasPermission(currentUser.role, 'applications.manage') ||
     (currentUser.role !== 'student' && currentUser.role !== 'referral_agent')
 
   const hasStartedVisa = useMemo(() => {
@@ -107,7 +112,11 @@ export default function ApplicationDetailPage() {
         deferredToIntake: apiApp.deferredToIntake ?? null,
         rejectionReason: resolveRejectionReason(apiApp),
         withdrawnReason: apiApp.withdrawnReason ?? null,
-        tuitionUsd: typeof (apiApp.course as any)?.tuitionFee === 'number' ? (apiApp.course as any).tuitionFee : 15000,
+        tuitionUsd: resolveEffectiveTuitionFee(
+          apiApp.tuitionFee ?? apiApp.effectiveTuitionFee,
+          (apiApp.course as any)?.tuitionFee,
+          0
+        ),
         lastUpdate: apiApp.updatedAt ?? apiApp.createdAt,
       }
     }
@@ -564,8 +573,21 @@ export default function ApplicationDetailPage() {
                 <h3 className="font-bold text-lg text-foreground">Course & University Information</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">Academic placement records</p>
               </div>
-              <div className="size-10 rounded-full bg-brand-50 dark:bg-brand-950/20 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold">
-                {uni?.logoInitial || 'U'}
+              <div className="flex items-center gap-2">
+                {canEditPlacement && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() => setEditPlacementOpen(true)}
+                  >
+                    <Pencil className="size-3.5" /> Edit
+                  </Button>
+                )}
+                <div className="size-10 rounded-full bg-brand-50 dark:bg-brand-950/20 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold">
+                  {uni?.logoInitial || 'U'}
+                </div>
               </div>
             </div>
 
@@ -833,6 +855,33 @@ export default function ApplicationDetailPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <EditPlacementDialog
+        open={editPlacementOpen}
+        onOpenChange={setEditPlacementOpen}
+        title="Edit Application Placement & Fee"
+        initialCountryName={app.countryName}
+        initialUniversityId={app.universityId}
+        initialCourseId={apiApp?.courseId ?? (app as any).courseId ?? null}
+        initialTuitionFee={isMockMode() ? app.tuitionUsd : (apiApp?.tuitionFee ?? app.tuitionUsd)}
+        isPending={updateApplicationMutation.isPending}
+        onSave={async (values) => {
+          if (isMockMode()) {
+            toast.success('Updated in mock preview')
+            setEditPlacementOpen(false)
+            return
+          }
+          await updateApplicationMutation.mutateAsync({
+            id: app.id,
+            body: {
+              universityId: values.universityId,
+              ...(values.courseId ? { courseId: values.courseId } : {}),
+              tuitionFee: values.tuitionFee,
+            },
+          })
+          setEditPlacementOpen(false)
+        }}
+      />
     </div>
   )
 }
