@@ -449,17 +449,29 @@ const createCourse = async (req, res, next) => {
       seatsRemaining,
     } = req.body;
 
-    if (!universityId || !name) {
-      throw new AppError("Fields `universityId` and `name` are required.", 400);
+    if (!name || !String(name).trim()) {
+      throw new AppError("Field `name` is required.", 400);
     }
 
-    const university = await prisma.university.findUnique({ where: { id: universityId } });
-    if (!university) throw new AppError(`University with id '${universityId}' not found.`, 404);
+    const normalizedUniversityId =
+      universityId !== undefined && universityId !== null && String(universityId).trim() !== ""
+        ? String(universityId).trim()
+        : null;
+
+    if (normalizedUniversityId) {
+      const university = await prisma.university.findUnique({ where: { id: normalizedUniversityId } });
+      if (!university) throw new AppError(`University with id '${normalizedUniversityId}' not found.`, 404);
+    }
 
     const normLevel = normalizeCourseLevel(level || req.body.studyLevel);
     const normField = normalizeCourseField(fieldOfStudy || field);
-    const rawTuition = tuitionFee !== undefined ? parseFloat(tuitionFee) : (tuitionUsd !== undefined ? parseFloat(tuitionUsd) : 0);
-    const fee = isNaN(rawTuition) ? 0 : rawTuition;
+    const hasTuitionInput =
+      (tuitionFee !== undefined && tuitionFee !== null && tuitionFee !== "") ||
+      (tuitionUsd !== undefined && tuitionUsd !== null && tuitionUsd !== "");
+    const rawTuition = hasTuitionInput
+      ? parseFloat(tuitionFee !== undefined && tuitionFee !== null && tuitionFee !== "" ? tuitionFee : tuitionUsd)
+      : null;
+    const fee = rawTuition !== null && !isNaN(rawTuition) ? rawTuition : null;
 
     const parsedDuration = durationMonths !== undefined ? parseInt(durationMonths, 10) : (duration ? parseInt(String(duration), 10) || null : null);
     const seatCap = seatCapacity !== undefined ? parseInt(seatCapacity, 10) : 50;
@@ -479,7 +491,7 @@ const createCourse = async (req, res, next) => {
 
     const course = await prisma.course.create({
       data: {
-        universityId,
+        universityId: normalizedUniversityId,
         name: name.trim(),
         level: normLevel,
         fieldOfStudy: normField,
@@ -531,13 +543,18 @@ const updateCourse = async (req, res, next) => {
     const existing = await prisma.course.findUnique({ where: { id: req.params.id } });
     if (!existing) throw new AppError(`Course with id '${req.params.id}' not found.`, 404);
 
-    if (universityId) {
-      const university = await prisma.university.findUnique({ where: { id: universityId } });
-      if (!university) throw new AppError(`University with id '${universityId}' not found.`, 404);
-    }
-
     const updateData = {};
-    if (universityId) updateData.universityId = universityId;
+    if (universityId !== undefined) {
+      const normalizedUniversityId =
+        universityId !== null && String(universityId).trim() !== ""
+          ? String(universityId).trim()
+          : null;
+      if (normalizedUniversityId) {
+        const university = await prisma.university.findUnique({ where: { id: normalizedUniversityId } });
+        if (!university) throw new AppError(`University with id '${normalizedUniversityId}' not found.`, 404);
+      }
+      updateData.universityId = normalizedUniversityId;
+    }
     if (name) updateData.name = name.trim();
     if (level) updateData.level = normalizeCourseLevel(level);
     if (fieldOfStudy || field) updateData.fieldOfStudy = normalizeCourseField(fieldOfStudy || field);

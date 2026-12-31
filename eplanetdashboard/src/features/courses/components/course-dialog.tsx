@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Plus, AlertTriangle } from 'lucide-react'
+import { Plus, AlertTriangle, Loader2 } from 'lucide-react'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
@@ -8,11 +8,8 @@ import { Input } from '@/components/ui/input'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { SearchableUniversityPicker } from '@/components/shared/searchable-university-picker'
-import { useUniversitiesStore } from '@/features/universities/store'
 import { useCreateCourse, useUpdateCourse } from '@/hooks/use-universities'
 import { isMockMode } from '@/lib/api-client'
-import { getCountryCurrency } from '@/lib/country-currency'
 import { useCoursesStore } from '../store'
 import type { StudyLevel } from '@/types'
 
@@ -34,11 +31,14 @@ function normalizeLevel(raw: string | undefined): StudyLevel {
     foundation: 'foundation',
     phd: 'phd', doctorate: 'phd',
   }
-  const normalized = map[(raw ?? '').toLowerCase().trim()]
-  if (!normalized) {
-    console.warn(`[CourseDialog] Unknown level value: "${raw}" — defaulting to 'bachelor'`)
+  return map[(raw ?? '').toLowerCase().trim()] ?? 'bachelor'
+}
+
+export function validateCourseInput(input: { name: string }): { error: string | null } {
+  if (!input.name.trim()) {
+    return { error: 'Course name is required' }
   }
-  return normalized ?? 'bachelor'
+  return { error: null }
 }
 
 interface CourseDialogProps {
@@ -57,81 +57,58 @@ interface CourseDialogProps {
 }
 
 export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) {
-  const universities = useUniversitiesStore((s) => s.universities)
+  const mock = isMockMode()
   const addCourse = useCoursesStore((s) => s.addCourse)
   const updateCourse = useCoursesStore((s) => s.updateCourse)
   const createCourseMutation = useCreateCourse()
   const updateCourseMutation = useUpdateCourse()
 
   const [name, setName] = useState('')
-  const [universityId, setUniversityId] = useState('')
   const [level, setLevel] = useState<StudyLevel>('bachelor')
   const [duration, setDuration] = useState('')
-  const [intake, setIntake] = useState('')
-  const [tuitionUsd, setTuitionUsd] = useState('')
   const [field, setField] = useState('')
   const [error, setError] = useState('')
 
   const isEditing = course !== null
-  const selectedUniversity = universities.find((u) => u.id === universityId)
-  const selectedCurrency = getCountryCurrency(selectedUniversity?.countryName)
-
-  // Track whether the dialog was previously open so we only reset on
-  // open→true transitions, not on every re-render caused by `universities`
-  // refetching (which previously reset `level` back to 'bachelor').
   const wasOpenRef = useRef(false)
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
-      // Dialog just opened — populate fields
       if (course) {
         setName(course.name)
-        setUniversityId(course.universityId)
         setLevel(normalizeLevel(course.level))
-        setDuration(course.duration)
-        setIntake(course.intake.join(', '))
-        setTuitionUsd(String(course.tuitionUsd))
+        setDuration(course.duration === '—' ? '' : course.duration)
         setField(course.field)
       } else {
         setName('')
-        setUniversityId(universities[0]?.id || '')
         setLevel('bachelor')
         setDuration('')
-        setIntake('')
-        setTuitionUsd('')
         setField('')
       }
       setError('')
     }
     wasOpenRef.current = open
-  }, [open, course, universities])
+  }, [open, course])
 
   function handleSubmit() {
-    if (!name.trim()) {
-      setError('Course name is required')
-      return
-    }
-    const tuition = parseInt(tuitionUsd, 10)
-    if (isNaN(tuition) || tuition < 0) {
-      setError('Tuition must be a valid positive number')
+    const { error: validationError } = validateCourseInput({ name })
+    if (validationError) {
+      setError(validationError)
       return
     }
 
-    const intakeArr = intake.split(',').map((s) => s.trim()).filter(Boolean)
+    const parsedDuration = duration.trim() ? parseInt(duration, 10) : null
+    const durationMonths = parsedDuration !== null && Number.isFinite(parsedDuration) ? parsedDuration : null
 
     if (isEditing && course) {
-      if (!isMockMode()) {
+      if (!mock) {
         updateCourseMutation.mutate(
           {
             id: course.id,
             body: {
               name: name.trim(),
-              universityId,
               level: level.toUpperCase(),
-              durationMonths: parseInt(duration, 10) || 12,
-              intakeDates: intakeArr,
-              tuitionFee: tuition,
-              currency: selectedCurrency.code,
+              durationMonths,
               fieldOfStudy: field.trim(),
             } as any,
           },
@@ -139,11 +116,8 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
             onSuccess: () => {
               updateCourse(course.id, {
                 name: name.trim(),
-                universityId,
                 level,
                 duration: duration.trim(),
-                intake: intakeArr,
-                tuitionUsd: tuition,
                 field: field.trim(),
               })
               onOpenChange(false)
@@ -154,54 +128,54 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
       }
       updateCourse(course.id, {
         name: name.trim(),
-        universityId,
         level,
         duration: duration.trim(),
-        intake: intakeArr,
-        tuitionUsd: tuition,
         field: field.trim(),
       })
-    } else {
-      if (!isMockMode()) {
-        createCourseMutation.mutate(
-          {
-            name: name.trim(),
-            universityId,
-            level: level.toUpperCase(),
-            durationMonths: parseInt(duration, 10) || 12,
-            intakeDates: intakeArr,
-            tuitionFee: tuition,
-            fieldOfStudy: field.trim(),
-          } as any,
-          {
-            onSuccess: () => {
-              addCourse({
-                name: name.trim(),
-                universityId,
-                level,
-                duration: duration.trim(),
-                intake: intakeArr,
-                tuitionUsd: tuition,
-                field: field.trim(),
-              })
-              onOpenChange(false)
-            },
-          }
-        )
-        return
-      }
-      addCourse({
-        name: name.trim(),
-        universityId,
-        level,
-        duration: duration.trim(),
-        intake: intakeArr,
-        tuitionUsd: tuition,
-        field: field.trim(),
-      })
+      onOpenChange(false)
+      return
     }
+
+    if (!mock) {
+      createCourseMutation.mutate(
+        {
+          name: name.trim(),
+          universityId: null,
+          level: level.toUpperCase(),
+          durationMonths,
+          fieldOfStudy: field.trim(),
+        } as any,
+        {
+          onSuccess: () => {
+            addCourse({
+              name: name.trim(),
+              universityId: '',
+              level,
+              duration: duration.trim(),
+              intake: [],
+              tuitionUsd: 0,
+              field: field.trim(),
+            })
+            onOpenChange(false)
+          },
+        }
+      )
+      return
+    }
+
+    addCourse({
+      name: name.trim(),
+      universityId: '',
+      level,
+      duration: duration.trim(),
+      intake: [],
+      tuitionUsd: 0,
+      field: field.trim(),
+    })
     onOpenChange(false)
   }
+
+  const isPending = createCourseMutation.isPending || updateCourseMutation.isPending
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -213,20 +187,13 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
         <div className="space-y-4">
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-foreground">Course Name</label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Computer Science" />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">University</label>
-            <SearchableUniversityPicker
-              universities={universities.map((u) => ({
-                id: u.id,
-                name: u.name,
-                countryName: u.countryName,
-              }))}
-              value={universityId}
-              onChange={setUniversityId}
-              placeholder="Search university..."
+            <Input
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                setError('')
+              }}
+              placeholder="e.g. MBA, Computer Science"
             />
           </div>
 
@@ -245,27 +212,23 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
               </Select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Duration</label>
-              <Input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="e.g. 3-4 years" />
+              <label className="text-xs font-semibold text-foreground">
+                Duration <span className="font-normal text-muted-foreground">(Optional)</span>
+              </label>
+              <Input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="e.g. 24 months" />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Field of Study</label>
-            <Input value={field} onChange={(e) => setField(e.target.value)} placeholder="e.g. Computer Science" />
-          </div>
-
-          <div className="space-y-1.5">
             <label className="text-xs font-semibold text-foreground">
-              Tuition ({selectedCurrency.code}/yr)
+              Field of Study <span className="font-normal text-muted-foreground">(Optional)</span>
             </label>
-            <Input type="number" min={0} value={tuitionUsd} onChange={(e) => setTuitionUsd(e.target.value)} placeholder={`e.g. 24000 (${selectedCurrency.code})`} />
+            <Input value={field} onChange={(e) => setField(e.target.value)} placeholder="e.g. Business, Computer Science" />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Intakes (comma separated)</label>
-            <Input value={intake} onChange={(e) => setIntake(e.target.value)} placeholder="e.g. Feb, Jul" />
-          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Courses are global and reusable across any university. University, tuition fee, and intake are set per student application or visa case.
+          </p>
 
           {error && (
             <p className="flex items-center gap-1.5 text-xs text-danger-600">
@@ -275,9 +238,11 @@ export function CourseDialog({ course, open, onOpenChange }: CourseDialogProps) 
         </div>
 
         <DialogFooter className="mt-4">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button size="sm" onClick={handleSubmit}>
-            <Plus className="size-3.5 mr-1" />
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={isPending}>
+            Cancel
+          </Button>
+          <Button size="sm" onClick={handleSubmit} disabled={isPending}>
+            {isPending ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <Plus className="size-3.5 mr-1" />}
             {isEditing ? 'Save Changes' : 'Add Course'}
           </Button>
         </DialogFooter>

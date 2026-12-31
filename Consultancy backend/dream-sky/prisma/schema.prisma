@@ -725,7 +725,7 @@ model University {
 
 model Course {
   id                 String   @id @default(cuid())
-  universityId       String
+  universityId       String?
   name               String
   level              Level?
   fieldOfStudy       FieldOfStudy? @default(OTHER)
@@ -744,7 +744,7 @@ model Course {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  university     University      @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  university     University?     @relation(fields: [universityId], references: [id], onDelete: SetNull)
   applications   Application[]
   quotationItems QuotationItem[]
 }

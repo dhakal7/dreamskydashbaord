@@ -163,8 +163,9 @@ export function EditPlacementDialog({
   }, [universities, countryId])
 
   const filteredCourses = useMemo(() => {
-    if (!universityId) return []
-    return courses.filter((c) => c.universityId === universityId)
+    if (!universityId) return courses
+    const matchingOrGlobal = courses.filter((c) => !c.universityId || c.universityId === universityId)
+    return matchingOrGlobal.length > 0 ? matchingOrGlobal : courses
   }, [courses, universityId])
 
   const selectedCountry = countries.find((c) => c.id === countryId)
@@ -181,8 +182,10 @@ export function EditPlacementDialog({
     if (!unisInCountry.some((u) => u.id === universityId)) {
       const nextUniId = unisInCountry[0]?.id || ''
       setUniversityId(nextUniId)
-      const nextCourses = courses.filter((c) => c.universityId === nextUniId)
-      setCourseId(nextCourses[0]?.id || '')
+      const nextCourses = courses.filter((c) => !c.universityId || c.universityId === nextUniId)
+      if (!nextCourses.some((c) => c.id === courseId)) {
+        setCourseId(nextCourses[0]?.id || '')
+      }
     }
   }
 
@@ -192,7 +195,7 @@ export function EditPlacementDialog({
     if (nextUni?.countryId && nextUni.countryId !== countryId) {
       setCountryId(nextUni.countryId)
     }
-    const nextCourses = courses.filter((c) => c.universityId === nextUniId)
+    const nextCourses = courses.filter((c) => !c.universityId || c.universityId === nextUniId)
     if (!nextCourses.some((c) => c.id === courseId)) {
       setCourseId(nextCourses[0]?.id || '')
     }

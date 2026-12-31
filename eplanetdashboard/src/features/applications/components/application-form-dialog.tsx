@@ -186,10 +186,9 @@ export function ApplicationFormDialog({ open, onOpenChange }: ApplicationFormDia
   }, [open, reset])
 
   const filteredCourses = useMemo(() => {
-    if (!selectedUniId) return []
-    const matching = courses.filter((c) => c.universityId === selectedUniId)
-    if (matching.length > 0) return matching
-    return courses
+    if (!selectedUniId) return courses
+    const matchingOrGlobal = courses.filter((c) => !c.universityId || c.universityId === selectedUniId)
+    return matchingOrGlobal.length > 0 ? matchingOrGlobal : courses
   }, [courses, selectedUniId])
 
   async function onSubmit(data: FormData) {
@@ -312,10 +311,9 @@ export function ApplicationFormDialog({ open, onOpenChange }: ApplicationFormDia
                   <Select
                     value={field.value}
                     onValueChange={field.onChange}
-                    disabled={!selectedUniId}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder={!selectedUniId ? "Select university first" : (isLoadingCourses ? "Loading courses..." : "Select course")} />
+                      <SelectValue placeholder={isLoadingCourses ? "Loading courses..." : "Select course"} />
                     </SelectTrigger>
                     <SelectContent>
                       {filteredCourses.map((c) => (

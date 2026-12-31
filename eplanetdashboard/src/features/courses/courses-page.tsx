@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { GraduationCap, BookOpen, Clock, DollarSign, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
+import { GraduationCap, BookOpen, Clock, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/shared/empty-state'
-import { formatCountryTuition } from '@/lib/country-currency'
 import { useAuthStore } from '@/store/auth-store'
 import { hasPermission } from '@/lib/rbac'
 import { useCoursesStore } from './store'
@@ -15,10 +14,8 @@ import type { Course, StudyLevel } from '@/types'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { useUniversitiesStore } from '@/features/universities/store'
-import { useUniversities, useCourses, useDeleteCourse } from '@/hooks/use-universities'
+import { useCourses, useDeleteCourse } from '@/hooks/use-universities'
 import { isMockMode } from '@/lib/api-client'
-import { getCountryFlag } from '@/lib/country-flags'
 
 const levelMeta: Record<StudyLevel, { label: string; variant: 'default' | 'info' | 'secondary' | 'success' | 'warning' }> = {
   bachelor: { label: 'Bachelor', variant: 'default' },
@@ -41,8 +38,6 @@ export default function CoursesPage() {
   const currentUser = useAuthStore((s) => s.currentUser)
   const canManage = hasPermission(currentUser.role, 'courses.manage')
   const { courses: storeCourses, removeCourse } = useCoursesStore()
-  const storeUniversities = useUniversitiesStore((s) => s.universities)
-  const { data: apiUniData } = useUniversities()
   const { data: apiCourseData } = useCourses()
   const deleteCourseMutation = useDeleteCourse()
 
@@ -55,62 +50,38 @@ export default function CoursesPage() {
     ? rawCourses.map((c: any) => ({
         id: c.id,
         name: c.name,
-        universityId: c.universityId,
-        universityName: c.university?.name || 'University',
-        countryName: c.university?.country?.name || 'Country',
+        universityId: c.universityId || '',
+        universityName: c.university?.name || '',
+        countryName: c.university?.country?.name || '',
         level: normalizeStudyLevel(c.level),
-        duration: c.durationMonths ? `${c.durationMonths} months` : '12 months',
-        intake: Array.isArray(c.intakeDates) && c.intakeDates.length > 0 ? c.intakeDates : ['Fall', 'Spring'],
-        tuitionUsd: c.tuitionFee || 15000,
+        duration: c.durationMonths ? `${c.durationMonths} months` : '—',
+        intake: Array.isArray(c.intakeDates) ? c.intakeDates : [],
+        tuitionUsd: typeof c.tuitionFee === 'number' ? c.tuitionFee : 0,
         field: c.fieldOfStudy ? c.fieldOfStudy.replace(/_/g, ' ') : 'General',
       }))
     : storeCourses
 
-  const rawUnis = Array.isArray(apiUniData)
-    ? apiUniData
-    : (apiUniData?.universities ?? [])
-
-  const universities = !isMock
-    ? rawUnis.map((u: any) => ({
-        id: u.id,
-        name: u.name,
-        countryId: u.countryId,
-        countryName: u.country?.name ?? 'Country',
-        countryFlag: getCountryFlag({ code: u.country?.code, name: u.country?.name, flag: u.country?.flagUrl }),
-        city: u.city ?? 'City',
-        logo: u.logoUrl ?? undefined,
-        website: u.websiteUrl ?? '',
-        qsRanking: u.ranking ?? null,
-        scholarshipAvailable: true,
-        scholarshipDetails: 'Available',
-        tuitionFromUsd: 15000,
-        isActive: u.isActive,
-      }))
-    : storeUniversities
-
   const [search, setSearch] = useState('')
   const [levelFilter, setLevelFilter] = useState('all')
-  const [uniFilter, setUniFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingCourse, setEditingCourse] = useState<Course | null>(null)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return courses.filter((course) => {
-      if (q && !`${course.name} ${course.field} ${course.universityName}`.toLowerCase().includes(q)) return false
+      if (q && !`${course.name} ${course.field}`.toLowerCase().includes(q)) return false
       const cLevel = normalizeStudyLevel(course.level)
       if (levelFilter !== 'all' && cLevel !== levelFilter) return false
-      if (uniFilter !== 'all' && course.universityId !== uniFilter) return false
       return true
     })
-  }, [courses, search, levelFilter, uniFilter])
+  }, [courses, search, levelFilter])
 
   const totalCount = filtered.length
   const bachelorCount = filtered.filter((c) => normalizeStudyLevel(c.level) === 'bachelor').length
   const masterCount = filtered.filter((c) => normalizeStudyLevel(c.level) === 'master').length
   const diplomaCount = filtered.filter((c) => normalizeStudyLevel(c.level) === 'diploma').length
 
-  const isFiltered = search || levelFilter !== 'all' || uniFilter !== 'all'
+  const isFiltered = search || levelFilter !== 'all'
 
   function handleAdd() {
     setEditingCourse(null)
@@ -139,14 +110,13 @@ export default function CoursesPage() {
   function clearFilters() {
     setSearch('')
     setLevelFilter('all')
-    setUniFilter('all')
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Courses"
-        description="Browse courses by level, duration, intake, and tuition across all partner universities."
+        description="Manage global, reusable courses available across all universities and countries."
         actions={canManage ? (
           <Button size="sm" onClick={handleAdd}>
             <Plus className="mr-1 size-4" /> Add Course
@@ -213,17 +183,6 @@ export default function CoursesPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={uniFilter} onValueChange={setUniFilter}>
-            <SelectTrigger className="w-[220px]">
-              <SelectValue placeholder="University" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Universities</SelectItem>
-              {universities.map((u) => (
-                <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           {isFiltered && (
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               <X className="mr-1 size-3.5" /> Clear
@@ -246,34 +205,16 @@ export default function CoursesPage() {
                   <div className="flex items-start justify-between mb-3">
                     <div className="min-w-0 flex-1">
                       <h3 className="font-bold text-foreground truncate">{course.name}</h3>
-                      <p className="text-xs text-muted-foreground mt-0.5 truncate">{course.universityName}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5 truncate">{course.field || 'General'}</p>
                     </div>
                     <Badge variant={level.variant} className="shrink-0 text-[10px] py-0 ml-2">{level.label}</Badge>
                   </div>
 
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-muted-foreground">Country:</span>
-                      <span className="font-medium text-foreground">{course.countryName}</span>
-                    </div>
+                  <div className="space-y-2 text-xs">
                     <div className="flex items-center gap-1.5">
                       <Clock className="size-3.5 text-muted-foreground" />
                       <span className="text-muted-foreground">Duration:</span>
-                      <span className="font-medium text-foreground">{course.duration}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <DollarSign className="size-3.5 text-muted-foreground" />
-                      <span className="text-muted-foreground">Tuition:</span>
-                      <span className="font-medium text-foreground font-tabular">{formatCountryTuition(course.tuitionUsd, course.countryName)}/yr</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-3 border-t border-border/60">
-                    <p className="text-[10px] text-muted-foreground mb-1.5 uppercase tracking-wider font-medium">Intakes</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {course.intake.map((month) => (
-                        <Badge key={month} variant="outline" className="text-[10px] py-0">{month}</Badge>
-                      ))}
+                      <span className="font-medium text-foreground">{course.duration || '—'}</span>
                     </div>
                   </div>
 
